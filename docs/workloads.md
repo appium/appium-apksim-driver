@@ -1,9 +1,11 @@
 # Native compatibility and sustained workloads
 
+[All guides](../README.md#documentation)
+
 These checks use the official UiAutomator2 driver on a normal Android
 Emulator and the ApkSim driver on separate simulator instances. Both use
 Appium HTTP endpoints. The scripts change only the session capabilities.
-For the shared Ruby smoke tests, see [the README](../README.md).
+For the shared Ruby smoke tests, see [test setup](testing.md).
 
 ## Reproduce
 

@@ -1,5 +1,7 @@
 # Design principles
 
+[All guides](../README.md#documentation)
+
 ## Keep the same test across drivers
 
 For workflows shared with UiAutomator2 (UA2), aim to switch drivers by

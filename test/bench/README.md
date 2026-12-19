@@ -11,7 +11,7 @@ Run the same WebDriver commands through Appium CLI with three configurations.
   The Compose flow disables ID autocompletion for bare tags on both runner modes.
 
 For the official UiAutomator2 driver on Android Emulator, run the
-[shared Ruby test](../../README.md#run-the-same-ruby-test-on-both-drivers).
+[shared Ruby test](../../docs/testing.md#run-the-same-ruby-test-on-both-drivers).
 
 ## Fixture
 

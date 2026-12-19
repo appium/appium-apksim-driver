@@ -1,0 +1,175 @@
+# Running tests and examples
+
+[Install the driver](../README.md#install-and-run) · [WebView tests](webview.md#run-the-shared-ruby-webview-test) · [Benchmark instructions](../test/bench/README.md)
+
+Run commands from the repository root. Use `npm test` to rebuild the
+driver and run its unit tests. Both use [strict TypeScript](../tsconfig.json). For integration tests, use a
+dedicated test instance or Android emulator.
+
+| Check | What you need |
+| --- | --- |
+| [Shared Ruby test](#run-the-same-ruby-test-on-both-drivers) | Compose APK, Ruby client and a server for the chosen driver |
+| [Native compatibility](#sharing-a-native-test-with-uiautomator2) | Compose APK and Node.js |
+| [App lifecycle](#app-lifecycle-checks) | A disposable installation with no data you need |
+| [Appium MCP](#appium-mcp) | A running app and Appium server |
+| [CI coverage](#test-environments) | Host matrix and pinned driver versions |
+
+## Compose fixture
+
+On Linux or macOS, use JDK 21, Gradle 9.9.1, Ruby 3.3
+and the Android SDK command-line tools. Set `ANDROID_HOME` to the SDK
+directory. From the repository root, create the fixture's debug key once
+and build the APK.
+
+```sh
+sdkmanager "platforms;android-35" "platforms;android-37.0" "build-tools;36.0.0"
+mkdir -p .lab/build
+if [ ! -f .lab/build/test.keys ]; then
+  keytool -genkeypair -keystore .lab/build/test.keys -storepass android -keypass android \
+    -alias debug -keyalg RSA -dname CN=Test -validity 30
+fi
+gradle -p test/fixtures/compose assembleDebug
+```
+
+For ApkSim, start the [managed Appium server](../README.md#managed-sessions) using the same
+`APPIUM_HOME` as the driver installation. Run the Ruby example below
+from a separate terminal.
+
+## Run the same Ruby test on both drivers
+
+[examples/compose.rb](../examples/compose.rb) uses `appium_lib_core` with one
+test body. It checks the foreground activity and package, element state,
+page source, mobile and W3C pinches, a swipe, Japanese input, XPath and clear.
+Set `APKSIM_APP` to the absolute path of the Compose APK **on the Appium
+server**. Both runs start with clean fixture data.
+
+```sh
+gem install appium_lib_core -v 14.5.1 --no-document
+export APKSIM_APP="$PWD/test/fixtures/compose/build/outputs/apk/debug/compose-check-debug.apk"
+
+# Managed ApkSim session
+ruby examples/compose.rb
+
+# UiAutomator2 on an Android device or emulator
+AUTOMATION_NAME=UiAutomator2 ANDROID_SERIAL=emulator-5554 ruby examples/compose.rb
+```
+
+Set `APPIUM_URL` to the server for each run (default `http://127.0.0.1:4723`).
+The second run requires a server with UiAutomator2 installed.
+The [capability helper](../examples/android.rb) disables ID autocompletion
+on UiAutomator2 for literal Compose tags.
+Both runs should print `Sent: Hello 日本語` and exit successfully.
+For video capture, see [screen recording](native.md#screen-recording).
+
+## Sharing a native test with UiAutomator2
+
+[The Compose compatibility test](../test/bench/native-compat.mjs) sends the same
+WebDriver requests to either backend. Build the Compose fixture, start the
+corresponding server and set `APPIUM_URL` if it is not on localhost:4723.
+Use a dedicated test device. Both sessions request a clean app start.
+
+For ApkSim, enable [managed launch](../README.md#managed-sessions) and pass the server-side APK path.
+
+```sh
+APPIUM_CAPS='{"platformName":"Android","appium:automationName":"ApkSim","appium:app":"/path/to/compose-check-debug.apk","appium:apksimInstance":"compat","appium:noReset":false}' node test/bench/native-compat.mjs
+```
+
+For UiAutomator2, replace the serial and APK path with the ones on its host.
+
+```sh
+APPIUM_CAPS='{"platformName":"Android","appium:automationName":"UiAutomator2","appium:app":"/path/to/compose-check-debug.apk","appium:udid":"emulator-5582","appium:noReset":false,"appium:settings[disableIdLocatorAutocompletion]":true}' node test/bench/native-compat.mjs
+```
+
+The Node.js test checks native attributes, activity and package names, Unicode input,
+clear, and visible rows after relative and multi-step swipes.
+
+### App lifecycle checks
+
+Run `node test/bench/lifecycle.mjs` with the same APPIUM_CAPS examples above
+in place of `node test/bench/native-compat.mjs`. Use a new ApkSim instance name
+and a disposable Android emulator with no fixture data. The UiAutomator2 test
+clears and uninstalls the fixture. Add `"appium:forceAppLaunch":true` and
+`"appium:shouldTerminateApp":true` to its capabilities so each session starts
+a new process even when retaining data.
+
+See [lifecycle compatibility](compatibility.md#launch-and-lifecycle) for expected behavior.
+
+## Appium MCP
+
+[Launch the Compose APK and attach to it](../README.md#attach-to-a-running-app) using instance `demo`. Start
+[Appium MCP](https://github.com/appium/appium-mcp) from an MCP client via
+`npx -y appium-mcp@3.1.0`. This was tested over stdio with Node.js 24.24.0.
+Use the remote WebDriver mode so the server can select the installed ApkSim driver.
+In this example both processes use the same Linux loopback interface.
+
+Call `appium_session_management` with the following arguments. Version 3.1.0
+requires `capabilities` to be a JSON string. The platform inside it is Android.
+
+```json
+{
+  "action": "create",
+  "platform": "general",
+  "remoteServerUrl": "http://127.0.0.1:4723",
+  "capabilities": "{\"platformName\":\"Android\",\"appium:automationName\":\"ApkSim\",\"appium:apksimInstance\":\"demo\"}"
+}
+```
+
+Try these tool calls on the [Compose fixture](../test/fixtures/compose).
+Replace each placeholder with the elementId returned by the preceding lookup.
+
+| Tool | Arguments |
+| --- | --- |
+| `appium_get_page_source` | `{}` |
+| `appium_find_element` | `{"strategy":"id","selector":"editor"}` |
+| `appium_set_value` | `{"elementUUID":"<editor>","text":"MCP 日本語"}` |
+| `appium_find_element` | `{"strategy":"accessibility id","selector":"Send"}` |
+| `appium_gesture` | `{"action":"tap","elementUUID":"<submit>"}` |
+| `appium_find_element` | `{"strategy":"id","selector":"status"}` |
+| `appium_get_text` | `{"elementUUID":"<status>"}` |
+| `appium_get_window_size` | `{}` |
+| `appium_perform_actions` | Use the [swipe payload](native.md#swipe-example) on the 1080 × 2400 fixture. |
+| `appium_gesture` | `{"action":"scroll","direction":"up"}` |
+| `appium_screenshot` | `{}` |
+| `appium_session_management` | `{"action":"delete"}` |
+
+Expect `Sent: MCP 日本語` from the status element. For exact scroll coordinates,
+pass the [swipe example](native.md#swipe-example) to `appium_perform_actions`. Screenshots are
+saved on the MCP host by default. Only tools backed by implemented driver
+commands are supported.
+
+## Test environments
+
+[GitHub Actions](../.github/workflows/test.yml) builds the test APKs once on
+Ubuntu and shares them across the four Android jobs. Each job runs the
+Ruby Compose, WebView and recording examples. The Compose and WebView
+tests change only capabilities. The recording example selects the driver's
+mobile commands. CI also [compares Compose page sources](compatibility.md#compose-page-source).
+
+| Host | Driver and coverage |
+| --- | --- |
+| Ubuntu 24.04 x64 | ApkSim on Appium 4.1.0, hybrid and instrumentation WebView tests, headless and Xvfb recording |
+| macOS 15 arm64 | Same ApkSim tests with headless recording and ScreenCaptureKit when permission is available |
+| Windows Server 2025 x64 with WSL 2 | Ubuntu 24.04 x64, same ApkSim tests with headless recording only |
+| Ubuntu 24.04 x64 with API 35 Android Emulator | UiAutomator2 7.0.0 on Appium 3.4.2, shared Ruby tests and recording benchmark |
+| Windows Server 2025 x64 without WSL | TypeScript build, unit tests, unsupported-host error and local driver registration. Unix socket and launcher integration tests are skipped. |
+
+The WSL job checks the Linux kernel version and runs Node.js, Ruby, Appium
+and Android CLI inside the distribution. Performance results vary by host.
+See [benchmark setups](comparisons.md) before comparing runs.
+
+## Diagnosing Windows launch failures
+
+A successful driver registration on native Windows only verifies that
+Appium can load the driver. During managed launch, `@appium/apksim` checks
+host support **before** looking for the CLI. On native Windows it throws
+`ApkSimEnvironmentError` with `Unsupported apksim host`. The driver reports
+this to the client as `session not created` with the original message.
+
+- For `Unsupported apksim host`, run Node.js, Appium and Android CLI in
+  the same x64 Linux distribution under WSL 2. Check that
+  `node -p "process.platform + ' ' + process.arch"` prints `linux x64`.
+- For `Could not find the Android CLI executable`, check `ANDROID_CLI` and
+  `PATH` in the Appium server's environment.
+
+The [launcher test](../test/launcher.test.ts) exercises the real platform
+check on Windows and simulates an unsupported host elsewhere.

@@ -1,0 +1,177 @@
+# Native sessions and commands
+
+[Start a session](../README.md#install-and-run) · [UiAutomator2 compatibility](compatibility.md) · [WebView](webview.md)
+
+Use `platformName: Android`, `appium:automationName: ApkSim` and a unique
+`appium:apksimInstance`. Attach to a running instance by omitting both
+`appium:app` and `appium:appPackage`. For managed launch, supply an absolute
+APK path in `appium:app` or an installed package name in `appium:appPackage`.
+Enable `apksim:apksim_launch` on the server only for managed sessions.
+
+## App data
+
+The driver stops the managed process at session deletion. Data retention
+depends on the capabilities below.
+
+| Managed launch | Data visible to the session |
+| --- | --- |
+| `appium:noReset` omitted or true | The named instance retains data between sessions. |
+| `appium:noReset: false` | A temporary instance starts clean from the supplied or previously installed standalone APK. |
+| `appium:fullReset: true` | A temporary instance installs the supplied standalone APK. Requires `appium:app`. Omit noReset or set it to false. |
+
+Deleting a clean session discards its temporary instance. Unlike a UiAutomator2
+reset, this leaves the original installation and its data intact. A later
+noReset session can still see the old data. Use noReset for installed split APKs.
+
+## Managed session capabilities
+
+These options apply to managed sessions. For `appium:apksimWebView` and
+`appium:apksimWebViewRunner`, see [WebView modes](webview.md).
+
+| Capability | Values |
+| --- | --- |
+| `appium:apksimWindow` | Launch with a window for higher frame rate recording (default false) |
+| `appium:appActivity` | Initial activity, such as `.DetailActivity` or its fully qualified class name |
+| `appium:appWaitActivity` | Comma-separated activity names with optional wildcards. Defaults to appActivity. |
+| `appium:appWaitPackage` | Expected focused package. Defaults to appPackage. |
+| `appium:appWaitDuration` | Activity wait in milliseconds after simulator startup (default 20000) |
+| `appium:autoLaunch` | Set false to install without starting. Requires appPackage. |
+| `appium:apksimProfile` | phone, [phone-bars](compatibility.md#compose-page-source), phone-small, tablet, foldable, tv, wear, auto |
+| `appium:apksimNightMode` | true or false |
+| `appium:apksimSensorPose` | portrait, reverse-portrait, landscape, reverse-landscape, flat, face-down |
+
+## App lifecycle
+
+Managed native sessions support `isAppInstalled` and report state 0 for
+missing packages. For the session package, state 1 means stopped and 4 means
+the control socket is reachable. ApkSim cannot distinguish Android background
+states 2 and 3. Use `terminateApp` to stop the app and `activateApp` to open
+its launcher after a stop or deferred start. Locate elements again after restarting.
+The driver never replays commands that might have changed the app.
+
+## Native ID lookup
+
+ApkSim matches IDs exactly. Use the literal Compose test tag (for example,
+`editor`) or the full Android resource ID (for example, `com.example:id/save`).
+For shared tests, set `appium:settings[disableIdLocatorAutocompletion]` to
+`true` only in the UiAutomator2 capabilities. ApkSim needs no extra setting.
+
+## Elements and text
+
+- Page source, full and element screenshots, text, attributes, displayed/enabled/selected states, element and window rectangles, and center tap.
+- Root and child element lookup by id, accessibility id, class name or XPath. Compose test
+  tags work as IDs when the parent enables `testTagsAsResourceId`. Use relative XPath such as `.//android.widget.TextView` inside an element. Both single and multiple element lookup honor the WebDriver implicit timeout.
+- WebDriver send keys and clear for enabled EditText nodes, including Compose
+  BasicTextField. The driver focuses the field, checks its IME connection and sends
+  a JSON-quoted string. Clear uses the reported text length around the cursor.
+  Masked editors and active selections may behave differently.
+- Native `getAttribute` accepts case-insensitive names. `name` reads the text.
+  Missing descriptions and hints return the string `"null"`. Unknown names,
+  including `packageName` and `index`, return the WebDriver `unknown command`
+  error. Use `package` for the package name. The XML still exposes `index`
+  and uses the original attribute names and values for XPath.
+
+## Native windows
+
+Page source and locators use the focused window by default. Set
+`enableMultiWindows` to `true` via Appium settings to include background
+windows. Back, active element and element name are supported. The
+`mobile: getCurrentPackage` and `mobile: getCurrentActivity` commands infer
+the component from the window title when available. Activities in the current
+package use a leading dot, such as `.activities.MainActivity`. Other activities
+keep their full class name.
+
+## Device commands
+
+Orientation and window resizing use the simulator display. Resizing requires
+both dimensions (1–4096 px) with the window at the origin. Keyboard visibility
+reflects the host IME request. Hide sends Escape when requested and verifies
+the result. Native Android alerts support text, accept and dismiss using
+framework resource IDs. Custom dialogs may need ordinary element commands.
+Selenium log endpoints expose up to 500 recent logcat lines per read with
+retrieval timestamps. Repeated reads compare overlapping log buffers.
+
+## Actions
+
+- W3C actions require `NATIVE_APP`. In a WebView, use element commands for clicks and text input.
+- Single-finger W3C actions use one touch source and button 0. Start each gesture
+  with a viewport or native element move, then press, move or pause as
+  needed, and release. While pressed, `origin: "pointer"` adds offsets to the
+  previous position. Move and pause durations are limited to 0–5000 ms each.
+  The driver does not retain pointer coordinates across gestures.
+- Keyboard actions accept one source with complete keyDown/keyUp pairs.
+  Printable characters use the simulator's text input. Special keys include
+  Backspace, Tab, Enter, Escape, Space, arrows and Delete. Modifier chords
+  and holding keys between commands are unsupported.
+- Native pinches accept `mobile: pinchOpenGesture` and `mobile: pinchCloseGesture`.
+  Supply `percent` in (0, 1] and either `elementId` or `left`, `top`, `width`, `height`.
+  Optional `speed` is in pixels per second and defaults to 1000 × display density.
+  ApkSim moves two fingers horizontally around the area center. The outer
+  radius uses the requested fraction of the available horizontal radius.
+  The inner radius is one pixel. Durations over 5000 ms are rejected.
+- For a W3C pinch use two distinct touch IDs. Each finger moves to its
+  start, presses button 0, moves once for the same duration, then releases.
+  Both fingers must stay at the same Y coordinate and move symmetrically
+  about a fixed integer center without meeting or crossing. See the
+  [shared Ruby example](../examples/compose.rb) and [multi-touch limits](compatibility.md#pinch-gestures).
+
+### Swipe example
+
+Send this payload to `POST /session/{sessionId}/actions`.
+
+```json
+{"actions":[{"type":"pointer","id":"finger","parameters":{"pointerType":"touch"},"actions":[
+  {"type":"pointerMove","origin":"viewport","x":500,"y":1400,"duration":0},
+  {"type":"pointerDown","button":0},
+  {"type":"pointerMove","origin":"viewport","x":500,"y":600,"duration":450},
+  {"type":"pointerUp","button":0}
+]}]}
+```
+
+## Page source compatibility
+
+Wait explicitly for UI changes and find list rows again after scrolling.
+The driver checks the view path and identity attributes such as row text
+to detect recycled views. Identical rows can be ambiguous. The element
+cache holds 1,000 references or the latest batch, whichever is larger.
+
+Each native element search requests a fresh view dump. Byte-identical
+replies reuse the parsed tree and any generated XML or XPath document.
+The driver can reuse one previous document-wide XPath result for stable
+expressions. Scoped searches and time-dependent queries are evaluated
+again. Native ID and class lookups do not require a DOM. Exact attribute XPath can also skip the DOM. Other native
+expressions use `fontoxpath`, including `matches()` with two arguments and
+`ends-with()`. Class names and supported functions can differ from UiAutomator2.
+See the [XPath comparison](comparisons.md).
+
+The driver clips child rectangles to visible parent bounds, filters empty
+Compose interop hosts and maps DecorView and AndroidComposeView to the widget
+classes seen in UI Automator. Package is derived from the window title when
+possible. Missing Compose scrollability is inferred from child overflow.
+Focusable and long-clickable may also be inferred. These approximations can
+differ from Android accessibility semantics. Do not rely on absolute paths,
+drawing order, accessibility metadata or window IDs being identical.
+
+## Screen recording
+
+Install FFmpeg with libx264 on the Appium host for headless ApkSim recording.
+Follow the [Compose setup](testing.md#run-the-same-ruby-test-on-both-drivers), then run
+`ruby examples/recording.rb` to write `recording.mp4` on either driver.
+
+```ruby
+require 'base64'
+
+driver.execute_script('mobile: startRecordingScreen', {videoSize: '540x1200', timeLimit: 30})
+# Perform actions here.
+video = driver.execute_script('mobile: stopRecordingScreen')
+File.binwrite('recording.mp4', Base64.strict_decode64(video))
+```
+
+ApkSim uses W3C Execute Script with a flat options object and registers no
+dedicated recording endpoints. The [Ruby example](../examples/recording.rb)
+uses `mobile: startMediaProjectionRecording` and `mobile: stopMediaProjectionRecording`
+on UiAutomator2 (Android 10+). MediaProjection uses `resolution` and
+`maxDurationSec` and may include internal audio.
+
+Headless ApkSim targets 2 fps. For smoother capture set `APKSIM_WINDOW=1`
+in the example. See [platform requirements, limitations and timings](architecture.md#screen-recording-options).

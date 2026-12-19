@@ -1,10 +1,12 @@
 # UiAutomator2 compatibility
 
+[All guides](../README.md#documentation)
+
 Can the same test run with only a capabilities change? **Yes for the native
 flows below marked Matched.** A test that needs an Android system service,
 a UiSelector expression or a background app state needs separate handling.
 
-[Architecture](architecture.md) · [Benchmark comparisons](comparisons.md) · [Setup](../README.md#sharing-a-native-test-with-uiautomator2)
+[Architecture](architecture.md) · [Benchmark comparisons](comparisons.md) · [Shared tests](testing.md#run-the-same-ruby-test-on-both-drivers)
 
 ## Switching drivers
 
@@ -73,13 +75,13 @@ CLI 1.1.17205650, API 37 and WSL 2. These are functional checks. The
 | --- | --- | --- |
 | ID and accessibility ID | Matched | Bare Compose IDs such as `editor` and accessibility label `Send` worked. The app must expose Compose tags as resource IDs. |
 | Class name, child lookup and implicit waits | Implemented | Use relative XPath inside an element. Prefer stable IDs when Compose classes differ. |
-| Page source and XPath | Partial | The hierarchy comes from simulator views. Classes, inferred attributes, clipping and XPath functions can differ. Avoid absolute paths and window IDs. See [source details](../README.md#page-source-compatibility). |
+| Page source and XPath | Partial | The hierarchy comes from simulator views. Classes, inferred attributes, clipping and XPath functions can differ. Avoid absolute paths and window IDs. See [source details](native.md#page-source-compatibility). |
 | `getAttribute` | Matched | The fixture checks text, name, class aliases, resource IDs, descriptions, package, selected flags and unknown attribute errors. WebDriver aliases do not become XML attributes. |
 | Send keys and clear | Matched | `Hello 日本語` round-tripped and cleared in Compose. Masked or selected text can behave differently. |
 | Click, element text and rectangle | Matched | The counter changed after a click. The list rectangle supplied gesture coordinates. Screen offsets can differ. |
 | W3C single-touch swipes | Matched | Relative moves, a two-step swipe and a pause revealed row 9 and restored row 0. |
 | Pinch gestures | Partial | `mobile: pinchOpenGesture`, `mobile: pinchCloseGesture` and [symmetric horizontal W3C pinches](#pinch-gestures) in `NATIVE_APP`. |
-| Other W3C actions | Partial | One touch or keyboard source in `NATIVE_APP`. WebView actions, modifier chords and held keys across commands are unsupported. See [action limits](../README.md#commands). |
+| Other W3C actions | Partial | One touch or keyboard source in `NATIVE_APP`. WebView actions, modifier chords and held keys across commands are unsupported. See [action limits](native.md#actions). |
 | Screen recording | Partial | ApkSim uses `mobile: startRecordingScreen` and `mobile: stopRecordingScreen`. The [Ruby example](../examples/recording.rb) uses `mobile: startMediaProjectionRecording` and `mobile: stopMediaProjectionRecording` on UA2 (API 29+). Both return Base64 MP4. See [capture modes and option limits](architecture.md#screen-recording-options). |
 | Full and element screenshots | Implemented | The driver returns a PNG or crops the current screenshot. Pixel equivalence depends on rendering and device profile. |
 | Orientation, window size, keyboard, alerts and logcat | Partial | Profile limits apply. Keyboard visibility reflects the IME request. Alert handling uses framework IDs. Logcat reads at most 500 lines per request. |
@@ -87,13 +89,13 @@ CLI 1.1.17205650, API 37 and WSL 2. These are functional checks. The
 | Native `mobile: getCurrentActivity` and `mobile: getCurrentPackage` | Matched | The [Ruby test](../examples/compose.rb) uses both through `appium_lib_core`. The space after the prefix is optional. |
 | `-android …` locators, including `-android uiautomator` | Unsupported by design | Use [portable native locators](design-principles.md#keep-locators-portable) across drivers. |
 | Other `mobile:` commands | Unsupported | Prefer WebDriver commands and W3C actions for shared tests. |
-| WebView contexts | Partial | A helper in the app or a signed runner is required. The runner has no native context. See [WebView setup](../README.md#experimental-webview-support). |
+| WebView contexts | Partial | A helper in the app or a signed runner is required. The runner has no native context. See [WebView setup](webview.md). |
 
 ## Recheck compatibility
 
 Run [native-compat.mjs](../test/bench/native-compat.mjs) and
 [lifecycle.mjs](../test/bench/lifecycle.mjs) against both servers using the
-[fixture instructions](../README.md#sharing-a-native-test-with-uiautomator2).
+[fixture instructions](testing.md#sharing-a-native-test-with-uiautomator2).
 The lifecycle test needs a fresh instance and a disposable emulator. It
 clears and uninstalls the fixture on UA2. Use the same assertions for both
 backends and record any capability differences when adding a Matched row.
@@ -125,4 +127,4 @@ Exact paths and app-specific zoom factors may differ from UiAutomator2.
 ApkSim rejects W3C sequences that require independent pointers, including
 rotation, vertical or diagonal pinches, parallel swipes, asymmetric motion,
 different move durations, holds during the pinch and three or more fingers.
-Use UiAutomator2 for those tests. See the [supported sequence](../README.md#commands).
+Use UiAutomator2 for those tests. See the [supported sequence](native.md#actions).

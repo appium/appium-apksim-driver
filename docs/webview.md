@@ -1,0 +1,113 @@
+# Experimental WebView support
+
+[Managed sessions](../README.md#managed-sessions) · [Compatibility](compatibility.md) · [WebView architecture](architecture.md#webview)
+
+| Mode | App requirements | Contexts |
+| --- | --- | --- |
+| [Hybrid](#hybrid-app) | Include the Java helper in a test build | Native and web |
+| [Instrumentation](#webview-only-instrumentation-for-an-unchanged-apk) | Install a runner signed with the same key as the app | Web only |
+
+Export `DROIDSIM_WEBVIEW=1` **before** starting the managed Appium server.
+Run the following commands from the repository root.
+
+## Hybrid app
+
+ApkSim uses a Java bridge for WebView automation. See
+[Why the driver uses a Java bridge](architecture.md#why-the-driver-uses-a-java-bridge)
+for the ChromeDriver connection tests and the limits of DevTools access.
+
+Use a managed session with `appium:apksimWebView` set to `true`.
+Include [ApkSimWebView.java](../android/webview/ApkSimWebView.java) **only in the test
+build**. Call `io.appium.apksim.ApkSimWebView.attach(view)` on the UI thread
+once for a JavaScript-enabled WebView. See [the example activity](../test/fixtures/webview/MainActivity.java).
+The helper authenticates with a token over a local Unix socket. Linux uses an
+abstract socket and macOS uses a randomly named socket under `/tmp`.
+It allows Appium to execute scripts in the page. Do not ship it in production.
+
+Poll contexts for `WEBVIEW_<package>` and switch back with `NATIVE_APP`.
+Supported operations include HTML source, URL, title, CSS, ID, class, tag and
+XPath lookup, DOM click, input and textarea editing, synchronous scripts and
+basic element state. The bridge uses JavaScript DOM events. It requires a page
+that allows dynamic JavaScript evaluation. One WebView and the top document
+are supported. Frames, multiple tabs, async scripts, WebView element screenshots
+and unmodified APKs are outside this mode. The native context can still locate
+the WebView container without the helper.
+
+With the managed server running, build a debug APK using the example activity
+as the launcher and run the end-to-end check.
+
+```sh
+node test/webview/smoke.mjs /path/to/webview-demo.apk
+```
+
+## WebView-only instrumentation for an unchanged APK
+
+For your own application, install a separate Android instrumentation APK signed
+with the same test key as the target app. The launcher activity must contain a JavaScript-enabled
+WebView within 15 seconds. This session controls the first matching WebView.
+It has no native socket or native context. Keep using the in-app helper for
+hybrid tests. The test manifest must name the target application ID.
+
+With Android SDK Platform 35, Build Tools 36.0.0 and the test signing credentials
+in `TEST_KEYSTORE` and `TEST_STORE_PASS`, run the following in Bash. Use a
+dedicated instance. The example application ID is `dev.example.webcheck`.
+Set `APKSIM_APP` to the target APK path. The provider install is necessary on the tested CLI build under instrumentation.
+
+```sh
+export ANDROID_CLI_APKSIM=1 DROIDSIM_WEBVIEW=1
+runner=$(bash android/webview/build-runner.sh dev.example.webcheck | tail -1)
+provider="$HOME/.android/cli/packs/1.1.17205650/apksim/lib/apksim/webview/webview.apk"
+for apk in "$APKSIM_APP" "$runner" "$provider"; do
+  android --no-metrics apksim -- install --instance web-test "$apk"
+done
+```
+
+Start the managed server from that environment. Use `appium:apksimInstance`
+set to `web-test`, `appium:appPackage` set to the application ID and
+`appium:apksimWebViewRunner` set to true. Omit `appium:app` and other launch
+options. The example smoke test expects the DOM in [MainActivity.java](../test/fixtures/webview/MainActivity.java)
+with the helper import and attach call removed.
+
+```sh
+APKSIM_WEB_RUNNER=web-test node test/webview/smoke.mjs
+```
+
+## Run the shared Ruby WebView test
+
+The four [Android integration jobs](../.github/workflows/test.yml) run [examples/webview.rb](../examples/webview.rb) with
+`appium_lib_core` against the same hybrid fixture. Only the
+[capabilities](../examples/android.rb) vary. The test enters the WebView,
+checks the title and source, finds elements by CSS and XPath, enters
+Japanese text, clicks, clears the field and returns to the native context.
+
+Install [the Ruby client](testing.md#run-the-same-ruby-test-on-both-drivers).
+Set `APKSIM_APP` to the hybrid APK on the Appium server. The test fixture
+enables WebView debugging for UiAutomator2. Use a compatible ChromeDriver
+on the server. CI enables `uiautomator2:chromedriver_autodownload` on its
+loopback-only Appium server.
+
+```sh
+ruby examples/webview.rb
+AUTOMATION_NAME=UiAutomator2 ANDROID_SERIAL=emulator-5554 ruby examples/webview.rb
+```
+
+## Build the fixture and run WebView tests
+
+After the Ruby test each ApkSim job runs [the Node smoke test](../test/webview/smoke.mjs) twice.
+The hybrid test switches back to native UI. The instrumentation test uses a
+separately signed runner and verifies that only the WebView context is available.
+Both check DOM lookups, JavaScript execution, Unicode input and clicks.
+
+Chromium requires host EGL and GLES libraries even in headless mode.
+On Ubuntu 24.04 the CI job installs `libegl1`, `libegl-mesa0`, `libgles2`
+and `libgl1-mesa-dri` and uses `LIBGL_ALWAYS_SOFTWARE=1`.
+
+To reproduce this from the repository root, use the SDK and [test key](testing.md#compose-fixture)
+from the Compose build and start the managed Appium server with `DROIDSIM_WEBVIEW=1`.
+Set `WEBVIEW_PROVIDER` if your CLI pack stores `webview.apk` elsewhere.
+
+```sh
+export TEST_KEYSTORE="$PWD/.lab/build/test.keys"
+export TEST_STORE_PASS=android
+bash test/webview/run.sh
+```

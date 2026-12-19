@@ -1,13 +1,22 @@
 # Performance comparisons on ApkSim
 
+[All guides](../README.md#documentation)
+
 For the official driver, [compare UiAutomator2, Android CLI and ApkSim](android-cli.md)
 on latency, model input size and session coexistence.
 
-The [shared Ruby test](../README.md#run-the-same-ruby-test-on-both-drivers)
+The [shared Ruby test](testing.md#run-the-same-ruby-test-on-both-drivers)
 checks compatibility with the official UiAutomator2 driver on Android Emulator.
 The benchmark below runs both backends **on ApkSim**. A local adapter talks
 directly to UiAutomator2 Server 9.11.1 with `waitForIdleTimeout=0`.
 Timings exclude ADB forwarding and session startup.
+
+For [recording overhead](architecture.md#recording-cost) or [parallel sessions](workloads.md#parallel-sessions), see the separate runs with the official driver on an emulator.
+
+The local benchmarks on this page used Ubuntu 24.04 x64 under WSL 2.
+When checking for regressions, match the host, display profile and idle
+timeout. Keep results from the Android Emulator and the on-simulator
+adapter separate.
 
 ## Repeated File Manager lookups
 

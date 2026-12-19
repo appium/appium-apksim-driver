@@ -1,5 +1,7 @@
 # Choosing a hierarchy for an Android agent
 
+[All guides](../README.md#documentation)
+
 Use the current Appium session's source when a session exists. For a small
 model input, parse it locally and send selected fields. Use Android CLI
 layout on a separate emulator or in a separate diagnostic phase. See

@@ -1,5 +1,7 @@
 # ApkSim Driver architecture
 
+[All guides](../README.md#documentation)
+
 ApkSim Driver is an experimental Appium 4 driver. The Android CLI launches
 the app. For native UI operations, the driver sends commands directly to the
 running simulator over a Unix socket. This path requires neither ADB nor
@@ -35,8 +37,10 @@ selects the session mode and context, then delegates the work described below.
 | [launch.ts](../lib/launch.ts) | Instance reservations, clean sessions, installation, startup readiness and process cleanup | Calls `@appium/apksim` for CLI operations. Returns a process handle to the driver. |
 | [socket.ts](../lib/socket.ts) | Native socket paths, request framing, deadlines and reply validation | Returns bytes to the caller, which decodes the command-specific payload. |
 | [source.ts](../lib/source.ts) | Snapshot traversal, clipping, native attributes, XML, locator matching and XPath caching | Returns matching tree items. The driver assigns IDs and checks for stale references. |
-| [actions.ts](../lib/actions.ts) | Touch and key validation, relative coordinates and key translation | The driver resolves element origins, handles pauses and sends commands. |
+| [actions.ts](../lib/actions.ts) | Touch and key validation, pinch geometry and relative coordinates | The driver resolves element origins, handles pauses and sends commands. |
 | [webview.ts](../lib/webview.ts) | Bridge authentication, DOM scripts, page-local element references and error translation | The Java helper evaluates the scripts in the target WebView. |
+| [recording.ts](../lib/recording.ts) | Recording options, encoder lifetime, MP4 delivery and cleanup | Streams screenshots to FFmpeg or starts window capture through X11 or the [macOS helper](../macos/record.swift). |
+| [display.ts](../lib/display.ts) | Private Linux display, authentication and window bounds | Launch creates the Xvfb display. The recorder uses it for window capture. |
 | [constants.ts](../lib/constants.ts) | Shared limits, capability constraints, protocol identifiers and mappings | Command implementations apply these definitions to each session. |
 
 For example, to change how a swipe starts at an element, update the live
@@ -70,8 +74,21 @@ then applies device settings and checks the requested activity. On shutdown,
 it requests `quit` over the control socket. For instrumentation, startup waits
 for the bridge to connect and shutdown closes the bridge so the runner can finish.
 Both modes use the process handle for final cleanup.
-An attached session connects to an existing control socket and leaves process
-ownership to the caller.
+
+### Attaching and disconnecting
+
+When attaching, [the driver](../lib/driver.ts) sends `ping` to
+`~/.apksim/run/<instance>/control.sock` and expects `pong`. An unexpected
+reply fails session creation. If the socket is missing, check the instance
+name, the OS user and the home directory used by both processes. On Android
+CLI 1.1.17205650, an instrumentation launch did not expose this socket.
+The [WebView runner](#webview) waits for its own bridge instead.
+
+Session deletion closes the connection and [clears element references,
+the last view dump and the parsed tree](../lib/device.ts). Only managed
+sessions stop the app process. After reattaching to a running app, locate
+elements again even if the screen looks unchanged. The [device tests](../test/device.test.ts)
+check that an attached session cannot stop the caller's app.
 
 The launcher passes arguments as an array. Supply raw paths to the API without
 surrounding shell quotes. Installation and startup were verified on WSL 2 with
@@ -107,7 +124,7 @@ See [socket performance and external command latency](comparisons.md#control-soc
 | --- | --- |
 | Page source, find, attributes | Fetch JSON with `dump-views`. Build the tree, serialize XML and evaluate locators in Node.js. Identical snapshots can reuse parsed data. |
 | Current activity and package | Read the focused window using `windows`, with a hierarchy fallback. |
-| Tap and W3C gestures | Resolve coordinates and timing, then send `input tap`, `input swipe` or individual pointer events. |
+| Tap and W3C gestures | Resolve coordinates and timing, then send `input tap`, `input swipe`, `input pinch` or individual pointer events. |
 | Text entry | Check IME readiness and send `input text` with a JSON-encoded string. This encoding belongs to the socket protocol. |
 | Screenshot | Read PNG bytes from `screenshot` and encode the WebDriver response in Node.js. |
 | App state | Check reachability with `ping`. Managed sessions can also query installed packages through the CLI. |
@@ -180,7 +197,7 @@ activity, finds the first JavaScript-enabled WebView and attaches the same
 helper. The runner finishes when the activity ends or the bridge closes.
 The runner-only mode has no native control socket.
 
-See [WebView setup](../README.md#experimental-webview-support) for helper and signing requirements.
+See [WebView setup](webview.md) for helper and signing requirements.
 
 ### Why the WebView helper and runner use Java
 
@@ -258,6 +275,8 @@ changes to all visible attributes, bounds, focus and windows.
 
 ## Screen recording options
 
+See [recording from Ruby](native.md#screen-recording) for client commands and options.
+
 [ScreenRecorder](../lib/recording.ts) handles `mobile: startRecordingScreen`
 and `mobile: stopRecordingScreen` through W3C Execute Script. Pass options
 directly in the first argument, without an `options` wrapper. It keeps one temporary MP4 per session. Stopping returns Base64
@@ -294,7 +313,11 @@ Run [the benchmark](../test/bench/recording.mjs) with the Compose APK in
 `ANDROID_SERIALS` for UiAutomator2 with idle timeout zero. Each loop finds
 and clicks a row, finds and reads its status, and checks fresh XML. After
 warm-up, average two 3-second samples per state (off/on/on/off), excluding
-start and stop. Output size is 540 × 1200. Higher is better.
+start and stop. Output size is 540 × 1200. The Node.js benchmark uses
+the Android `screenrecord` backend on UA2. The Ruby example uses
+MediaProjection on UA2, so its recording cost can differ.
+
+The table shows completed loops per second. Higher is better.
 
 | Host and backend | Off (loops/s) | On (loops/s) | Change |
 | --- | ---: | ---: | ---: |
