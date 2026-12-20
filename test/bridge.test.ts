@@ -39,6 +39,18 @@ test(
       }
       helper.once('data', () => helper.write('{"value":"ok"}\n'));
       assert.equal(await bridge.run('return "ok"'), 'ok');
+      const request = once(helper, 'data');
+      const silent = assert.rejects(bridge.run('pending', [], 10), {name: 'ScriptTimeoutError'});
+      const [packet] = await request;
+      assert.ok(String(packet).startsWith('/*10*/'));
+      await silent;
+      assert.equal(bridge.connected, false);
+
+      const next = connect(path);
+      next.write(token + '\n');
+      while (!bridge.connected) {
+        await wait(10, undefined, {signal: t.signal});
+      }
       const old = assert.rejects(bridge.run('return 1'), {name: 'NoSuchContextError'});
       const replacement = connect(path);
       replacement.write(token + '\n');

@@ -128,7 +128,7 @@ export class ApkSimDriver extends DeviceDriver {
     }
 
     if (apksimWebView || apksimWebViewRunner) {
-      this.bridge = await openBridge(() => this.scriptTimeoutMs);
+      this.bridge = await openBridge();
     }
     const runnerReady = apksimWebViewRunner ? () => !!this.bridge?.connected : undefined;
     this.process = await launch(this.opts as LaunchOptions, this.bridge?.env, runnerReady);
@@ -239,7 +239,7 @@ export class ApkSimDriver extends DeviceDriver {
   async execute(script: string | ((...args: never[]) => unknown), args: unknown[] = []) {
     if (typeof script !== 'string' || !script.startsWith('mobile:')) {
       if (this.context !== NATIVE_CONTEXT) {
-        return this.bridge!.run(script, args);
+        return this.bridge!.run(script, args, this.scriptTimeoutMs);
       }
       throw new errors.NotImplementedError();
     }

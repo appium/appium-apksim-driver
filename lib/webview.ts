@@ -97,7 +97,7 @@ async function request(peer: Peer, script: string, timeout: number) {
 }
 
 /** Authenticate the current app WebView and route one request at a time. */
-export async function openBridge(scriptTimeout: () => number | null = () => null) {
+export async function openBridge() {
   const name = (system.isMac() ? '/tmp/' : '') + 'apksim-' + randomUUID();
   const token = randomUUID();
   const clients = new Set<Socket>();
@@ -129,7 +129,7 @@ export async function openBridge(scriptTimeout: () => number | null = () => null
       }
       server.close();
     },
-    async run(script: string | ((...args: never[]) => unknown), args: unknown[] = []) {
+    async run(script: string | ((...args: never[]) => unknown), args: unknown[] = [], timeout?: number | null) {
       if (!current || current.socket.destroyed) {
         throw new errors.NoSuchContextError();
       }
@@ -137,7 +137,7 @@ export async function openBridge(scriptTimeout: () => number | null = () => null
       const body = typeof script === 'function' ? 'return (' + script.toString() + ')(...arguments)' : script;
       const params = JSON.stringify([body, args, ELEMENT_KEY, MAX_ELEMENT_REFERENCES]);
       const js = '(' + evaluate.toString() + ')(...' + params + ')';
-      const line = await request(current, js, scriptTimeout() ?? WEBVIEW_SCRIPT_TIMEOUT_MS);
+      const line = await request(current, js, timeout ?? WEBVIEW_SCRIPT_TIMEOUT_MS);
       let reply;
       try {
         reply = JSON.parse(line);
