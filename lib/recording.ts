@@ -235,7 +235,10 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
 export class ScreenRecorder {
   private active?: {dir: string; path: string; stop: () => Promise<void>; stopped?: Promise<void>};
 
-  constructor(private readonly startEncoder: typeof begin = begin) {}
+  constructor(
+    private readonly warn: (message: string) => void,
+    private readonly startEncoder: typeof begin = begin,
+  ) {}
 
   async start(source: Source, options: RecordingOptions = {}) {
     const config = recordingOptions(options);
@@ -247,51 +250,67 @@ export class ScreenRecorder {
     if (window && process.platform === 'darwin' && options.bitRate != null) {
       throw new errors.UnsupportedOperationError('ScreenCaptureKit controls its own bit rate');
     }
-    // Keep the finalized file available to stopRecordingScreen if startup fails.
     if (options.forceRestart) {
-      await this.stop({}, true);
-    } else {
-      await this.finish();
+      await this.discard();
     }
+    // Upload or encode the old clip before the new encoder starts its time limit.
+    const previous = await this.deliver(options);
     const dir = await mkdtemp(join(tmpdir(), 'apksim-video-'));
     const path = join(dir, 'screen.mp4');
     let stop;
     try {
       stop = await this.startEncoder(source, path, config);
-      const previous = await this.stop(options);
-      this.active = {dir, path, stop};
-      return previous;
     } catch (err) {
-      await stop?.().catch(() => {});
-      await fs.rimraf(dir);
+      await this.remove(dir);
+      throw err;
+    }
+    // Keep the old file retrievable until the replacement has started.
+    await this.release();
+    this.active = {dir, path, stop};
+    return previous;
+  }
+
+  // App termination finalizes a clip without consuming it.
+  async finish() {
+    const recording = this.active;
+    if (!recording) {
+      return;
+    }
+    try {
+      recording.stopped ??= recording.stop();
+      await recording.stopped;
+    } catch (err) {
+      // Only a successfully finalized MP4 can be retried.
+      await this.release();
       throw err;
     }
   }
 
-  // Keep a finalized clip available after the app is terminated.
-  async finish() {
+  private async deliver(options: RecordingOptions) {
+    await this.finish();
+    return this.active ? await result(this.active.path, options) : '';
+  }
+
+  async stop(options: RecordingOptions = {}) {
+    const clip = await this.deliver(options);
+    await this.release();
+    return clip;
+  }
+
+  async discard() {
+    await this.finish().catch((err) => this.warn('Discarding failed recording: ' + String(err)));
+    await this.release();
+  }
+
+  private async release() {
     const recording = this.active;
+    this.active = undefined;
     if (recording) {
-      // Termination, restart and upload retries share one encoder shutdown.
-      recording.stopped ??= recording.stop();
-      await recording.stopped;
+      await this.remove(recording.dir);
     }
   }
 
-  async stop(options: RecordingOptions = {}, discard = false) {
-    const recording = this.active;
-    if (!recording) {
-      return '';
-    }
-    let clip = '';
-    if (discard) {
-      await this.finish().catch(() => {});
-    } else {
-      await this.finish();
-      clip = await result(recording.path, options);
-    }
-    this.active = undefined;
-    await fs.rimraf(recording.dir);
-    return clip;
+  private async remove(dir: string) {
+    await fs.rimraf(dir).catch((err) => this.warn('Could not remove recording directory: ' + String(err)));
   }
 }
