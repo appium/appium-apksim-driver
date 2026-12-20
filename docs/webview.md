@@ -20,6 +20,12 @@ Use a managed session with `appium:apksimWebView` set to `true`.
 Include [ApkSimWebView.java](../android/webview/ApkSimWebView.java) **only in the test
 build**. Call `io.appium.apksim.ApkSimWebView.attach(view)` on the UI thread
 once for a JavaScript-enabled WebView. See [the example activity](../test/fixtures/webview/MainActivity.java).
+Rebuild the helper or runner APK for script timeout support. The helper uses
+the session script timeout (30 seconds by default). A timeout drops the late
+result and keeps the bridge connected. It cannot cancel JavaScript already
+running in the page. If the transport itself stops responding, the driver
+disconnects it. A newly authenticated activity replaces the previous one.
+
 The helper authenticates with a token over a local Unix socket. Linux uses an
 abstract socket and macOS uses a randomly named socket under `/tmp`.
 It allows Appium to execute scripts in the page. Do not ship it in production.

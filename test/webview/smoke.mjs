@@ -77,8 +77,26 @@ try {
   assert.equal(await cmd('/title'), 'Demo');
   assert.equal(await cmd('/url'), 'https://example.test/');
   assert.match(await cmd('/source'), /<button/);
+  await cmd('/timeouts', {script: 50});
+  await assert.rejects(execute('const stop = Date.now()+250; while(Date.now()<stop) {}'), {code: 'script timeout'});
+  await cmd('/timeouts', {script: 30000});
+  assert.equal(await execute('return 42'), 42);
+  // Model a controlled input that tracks assignments through an own setter.
+  await execute(`
+    const field = document.querySelector('#field');
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    let tracked = field.value;
+    Object.defineProperty(field, 'value', {
+      get: native.get,
+      set(value) { tracked = value; native.set.call(this, value); }
+    });
+    field.addEventListener('input', () => {
+      if (field.value !== tracked) window.committed = tracked = field.value;
+    });
+  `);
   const editor = '/element/' + field[key];
   await cmd(editor + '/value', {text: 'Appium 日本語'});
+  assert.equal(await execute('return window.committed'), 'Appium 日本語');
   const button = await find('xpath', '//button');
   assert.deepEqual(await find('id', 'go'), button);
   const submit = '/element/' + button[key];
@@ -88,6 +106,7 @@ try {
   await cmd(submit + '/click', {});
   assert.equal(await cmd(submit + '/text'), 'Appium 日本語');
   await cmd(editor + '/clear', {});
+  assert.equal(await execute('return window.committed'), '');
   assert.equal(await cmd('/execute/sync', {script: 'return arguments[0].value', args: [field]}), '');
   assert.deepEqual(
     await cmd('/execute/sync', {

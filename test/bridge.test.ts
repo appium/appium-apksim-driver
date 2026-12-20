@@ -23,6 +23,11 @@ test(
       await once(rejected, 'close');
       assert.equal(bridge.connected, false);
 
+      const oversized = connect(path);
+      oversized.write('x'.repeat(100));
+      await once(oversized, 'close');
+      assert.equal(bridge.connected, false);
+
       const helper = connect(path);
       helper.write(token + '\n');
       while (!bridge.connected) {
@@ -34,6 +39,17 @@ test(
       }
       helper.once('data', () => helper.write('{"value":"ok"}\n'));
       assert.equal(await bridge.run('return "ok"'), 'ok');
+      const old = assert.rejects(bridge.run('return 1'), {name: 'NoSuchContextError'});
+      const replacement = connect(path);
+      replacement.write(token + '\n');
+      await old;
+      replacement.once('data', () => replacement.write('{"timeout":true}\n'));
+      await assert.rejects(bridge.run('slow'), {name: 'ScriptTimeoutError'});
+      replacement.once('data', () => replacement.write('{"value":2}\n'));
+      assert.equal(await bridge.run('return 2'), 2);
+      const pending = assert.rejects(bridge.run('pending'), {name: 'NoSuchContextError'});
+      bridge.close();
+      await pending;
     } finally {
       bridge.close();
     }

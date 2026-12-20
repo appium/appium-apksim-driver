@@ -128,7 +128,7 @@ export class ApkSimDriver extends DeviceDriver {
     }
 
     if (apksimWebView || apksimWebViewRunner) {
-      this.bridge = await openBridge();
+      this.bridge = await openBridge(() => this.scriptTimeoutMs);
     }
     const runnerReady = apksimWebViewRunner ? () => !!this.bridge?.connected : undefined;
     this.process = await launch(this.opts as LaunchOptions, this.bridge?.env, runnerReady);

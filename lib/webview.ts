@@ -10,38 +10,110 @@
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer, type Socket} from 'node:net';
-import {createInterface} from 'node:readline';
 
 import {errors} from 'appium/driver.js';
 import {system} from 'appium/support.js';
 
-import {ELEMENT_KEY, MAX_ELEMENT_REFERENCES, SOCKET_TIMEOUT_MS, WEBVIEW_HANDSHAKE_TIMEOUT_MS} from './constants.js';
+import {
+  ELEMENT_KEY,
+  MAX_ELEMENT_REFERENCES,
+  MAX_RESPONSE_BYTES,
+  WEBVIEW_REPLY_GRACE_MS,
+  WEBVIEW_SCRIPT_TIMEOUT_MS,
+  WEBVIEW_HANDSHAKE_TIMEOUT_MS,
+} from './constants.js';
 
-// Only the managed test process receives the credential. Never expose a TCP port.
-export async function openBridge() {
-  // Darwin lacks Linux's abstract socket namespace. Keep the path below sun_path's limit.
+type Pending = {resolve: (line: string) => void; reject: (error: Error) => void};
+interface Peer {
+  socket: Socket;
+  pending?: Pending;
+}
+
+// Enforce the byte limit before decoding or buffering a whole line. Authentication
+// has an absolute deadline even when the peer keeps sending partial data.
+function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer) => void) {
+  const peer: Peer = {socket};
+  const deadline = setTimeout(() => socket.destroy(), WEBVIEW_HANDSHAKE_TIMEOUT_MS);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let ready = false;
+  socket.on('error', () => socket.destroy());
+  socket.once('close', () => {
+    clearTimeout(deadline);
+    peer.pending?.reject(new errors.NoSuchContextError());
+  });
+  socket.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    const end = chunk.indexOf(10);
+    if (size > (ready ? MAX_RESPONSE_BYTES : token.length + 1) || (end >= 0 && end !== chunk.length - 1)) {
+      socket.destroy();
+      return;
+    }
+    chunks.push(chunk);
+    if (end < 0) {
+      return;
+    }
+    const line = Buffer.concat(chunks, size).toString('utf8', 0, size - 1);
+    chunks.length = size = 0;
+    if (!ready) {
+      if (line !== token) {
+        socket.destroy();
+        return;
+      }
+      clearTimeout(deadline);
+      ready = true;
+      authenticated(peer);
+    } else if (peer.pending) {
+      peer.pending.resolve(line);
+      peer.pending = undefined;
+    } else {
+      socket.destroy();
+    }
+  });
+}
+
+async function request(peer: Peer, script: string, timeout: number) {
+  if (peer.pending) {
+    throw new errors.UnknownError('WebView command already in progress');
+  }
+  // Give the helper time to report a script timeout. A silent transport must
+  // close because this protocol cannot correlate a late reply to its request.
+  const timer = setTimeout(
+    () => {
+      peer.pending?.reject(new errors.ScriptTimeoutError());
+      peer.socket.destroy();
+    },
+    Math.min(timeout + WEBVIEW_REPLY_GRACE_MS, 2 ** 31 - 1),
+  );
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      peer.pending = {resolve, reject};
+      peer.socket.write('/*' + timeout + '*/' + script.replaceAll('\n', ' ') + '\n');
+    });
+  } finally {
+    clearTimeout(timer);
+    peer.pending = undefined;
+  }
+}
+
+/** Authenticate the current app WebView and route one request at a time. */
+export async function openBridge(scriptTimeout: () => number | null = () => null) {
   const name = (system.isMac() ? '/tmp/' : '') + 'apksim-' + randomUUID();
   const token = randomUUID();
   const clients = new Set<Socket>();
-  let current: {socket: Socket; lines: ReturnType<typeof createInterface>} | undefined;
+  let current: Peer | undefined;
   const server = createServer((socket) => {
     clients.add(socket);
-    socket.on('error', () => socket.destroy());
-    socket.on('close', () => {
+    socket.once('close', () => {
       clients.delete(socket);
       if (current?.socket === socket) {
         current = undefined;
       }
     });
-    socket.setTimeout(WEBVIEW_HANDSHAKE_TIMEOUT_MS, () => socket.destroy());
-    const lines = createInterface({input: socket});
-    lines.on('error', () => socket.destroy());
-    lines.once('line', (line) => {
-      if (line !== token || current) {
-        return socket.destroy();
-      }
-      socket.setTimeout(0);
-      current = {socket, lines};
+    acceptPeer(socket, token, (peer) => {
+      // A recreated Activity may attach before the old WebView disconnects.
+      current?.socket.destroy();
+      current = peer;
     });
   });
   server.listen(name.startsWith('/') ? name : '\0' + name);
@@ -49,7 +121,7 @@ export async function openBridge() {
   return {
     env: {APKSIM_WEB_SOCKET: name, APKSIM_WEB_TOKEN: token},
     get connected() {
-      return !!current;
+      return !!current && !current.socket.destroyed;
     },
     close() {
       for (const socket of clients) {
@@ -58,25 +130,14 @@ export async function openBridge() {
       server.close();
     },
     async run(script: string | ((...args: never[]) => unknown), args: unknown[] = []) {
-      if (!current) {
+      if (!current || current.socket.destroyed) {
         throw new errors.NoSuchContextError();
       }
-      const {socket, lines} = current;
+
       const body = typeof script === 'function' ? 'return (' + script.toString() + ')(...arguments)' : script;
       const params = JSON.stringify([body, args, ELEMENT_KEY, MAX_ELEMENT_REFERENCES]);
       const js = '(' + evaluate.toString() + ')(...' + params + ')';
-      const result = new Promise<string>((resolve, reject) => {
-        const closed = () => reject(new errors.NoSuchContextError());
-        lines.once('close', closed);
-        lines.once('line', (line) => {
-          lines.off('close', closed);
-          resolve(line);
-        });
-      });
-      socket.setTimeout(SOCKET_TIMEOUT_MS);
-      socket.write(js.replaceAll('\n', ' ') + '\n');
-      const line = await result;
-      socket.setTimeout(0);
+      const line = await request(current, js, scriptTimeout() ?? WEBVIEW_SCRIPT_TIMEOUT_MS);
       let reply;
       try {
         reply = JSON.parse(line);
@@ -85,6 +146,9 @@ export async function openBridge() {
       }
       if (!reply || typeof reply !== 'object' || Array.isArray(reply)) {
         throw new errors.JavaScriptError('WebView evaluation failed');
+      }
+      if (reply.timeout) {
+        throw new errors.ScriptTimeoutError();
       }
       if (reply.stale) {
         throw new errors.StaleElementReferenceError();
@@ -215,7 +279,10 @@ export const webCommands = {
       return false;
     }
     e.focus();
-    e.value = text === null ? '' : e.value + text;
+    // Bypass per-element value trackers so controlled inputs see a real change.
+    const prototype = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
+    setter.call(e, text === null ? '' : e.value + text);
     e.dispatchEvent(new Event('input', {bubbles: true}));
     e.dispatchEvent(new Event('change', {bubbles: true}));
     return true;

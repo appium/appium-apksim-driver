@@ -36,12 +36,17 @@ public final class ApkSimWebView {
                 output.println(token);
                 String line;
                 while ((line = input.readLine()) != null) {
+                    // The prefix is also valid JavaScript for older helpers.
+                    int end = line.indexOf("*/");
+                    long timeout = line.startsWith("/*") && end > 2
+                            ? Long.parseLong(line.substring(2, end)) : 30000;
                     String script = line;
                     ArrayBlockingQueue<String> reply = new ArrayBlockingQueue<>(1);
                     view.post(() -> view.evaluateJavascript(script, value -> reply.offer(value == null ? "null" : value)));
-                    String result = reply.poll(8, TimeUnit.SECONDS);
-                    if (result == null) return;
-                    output.println(result);
+                    // Each evaluation owns its queue. Ignore late callbacks after timeout.
+                    String result = reply.poll(timeout, TimeUnit.MILLISECONDS);
+                    output.println(result == null ? "{\"timeout\":true}" : result);
+                    if (output.checkError()) return;
                 }
             } catch (IOException e) {
                 android.util.Log.w("ApkSimWebView", "Test connection closed", e);
