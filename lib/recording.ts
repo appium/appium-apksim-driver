@@ -235,11 +235,13 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
 export class ScreenRecorder {
   private active?: {dir: string; path: string; stop: () => Promise<void>; stopped?: Promise<void>};
 
+  /** warn reports cleanup failures to the session log without interrupting recovery. */
   constructor(
     private readonly warn: (message: string) => void,
     private readonly startEncoder: typeof begin = begin,
   ) {}
 
+  /** Return or upload the previous clip before starting a new recording. */
   async start(source: Source, options: RecordingOptions = {}) {
     const config = recordingOptions(options);
     // Check the new request before consuming a clip from a terminated app.
@@ -254,7 +256,8 @@ export class ScreenRecorder {
       await this.discard();
     }
     // Upload or encode the old clip before the new encoder starts its time limit.
-    const previous = await this.deliver(options);
+    // A completed upload is final even if startup fails. Retrying a POST could duplicate it.
+    const previous = options.remotePath ? await this.stop(options) : await this.deliver(options);
     const dir = await mkdtemp(join(tmpdir(), 'apksim-video-'));
     const path = join(dir, 'screen.mp4');
     let stop;
@@ -264,13 +267,13 @@ export class ScreenRecorder {
       await this.remove(dir);
       throw err;
     }
-    // Keep the old file retrievable until the replacement has started.
+    // Keep the local Base64 source retrievable until the replacement has started.
     await this.release();
     this.active = {dir, path, stop};
     return previous;
   }
 
-  // App termination finalizes a clip without consuming it.
+  /** Finalize without consuming the clip. Release incomplete recordings and propagate the failure. */
   async finish() {
     const recording = this.active;
     if (!recording) {
@@ -286,20 +289,22 @@ export class ScreenRecorder {
     }
   }
 
-  private async deliver(options: RecordingOptions) {
-    await this.finish();
-    return this.active ? await result(this.active.path, options) : '';
-  }
-
+  /** Consume the clip only after successful delivery so a failed upload can be retried. */
   async stop(options: RecordingOptions = {}) {
     const clip = await this.deliver(options);
     await this.release();
     return clip;
   }
 
+  /** Drop the recording and log any failure without throwing during teardown or forced restart. */
   async discard() {
     await this.finish().catch((err) => this.warn('Discarding failed recording: ' + String(err)));
     await this.release();
+  }
+
+  private async deliver(options: RecordingOptions) {
+    await this.finish();
+    return this.active ? await result(this.active.path, options) : '';
   }
 
   private async release() {

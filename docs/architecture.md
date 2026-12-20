@@ -283,13 +283,14 @@ directly in the first argument, without an `options` wrapper. It keeps one tempo
 or uploads to `remotePath` through Appium support (default PUT). Starting
 again returns the previous recording unless `forceRestart` discards it.
 The driver prepares the Base64 result or completes the upload before
-starting the next encoder and its timer. It retains the finalized file
-until startup succeeds so the client can recover it if startup fails.
+starting the next encoder and its timer. A successful upload consumes the clip immediately.
+For Base64, the driver keeps the file until the replacement starts successfully.
 
 Reaching the time limit or calling `terminateApp` finalizes the file for
-the next stop. If the encoder fails, the driver removes the incomplete
-recording and reports the error once. App lifecycle operations, forced
-restarts and session deletion log a warning and continue.
+the next stop. Encoder failure removes the incomplete recording.
+A normal recording stop or restart reports the failure to the client once.
+App lifecycle operations, forced restarts and session deletion only log
+a warning and continue. A subsequent stop with no new recording returns an empty string.
 Deleting the session discards any pending recording. There is no audio or Android
 `bugReport` overlay. WebView-only instrumentation lacks a control socket.
 

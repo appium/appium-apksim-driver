@@ -213,10 +213,14 @@ previous clip when restarting. Otherwise, a restart finishes the previous
 upload or Base64 conversion before the new `timeLimit` begins. Nothing is
 recorded during that interval.
 
-If delivery or replacement startup fails, call `mobile: stopRecordingScreen`
-without `remotePath` to retrieve the finalized clip. An upload may already
-have succeeded before startup failed. If the encoder itself failed, start
-a new recording normally. The incomplete clip is discarded.
+If delivery fails, call `mobile: stopRecordingScreen` without `remotePath`
+to retrieve the finalized clip. You can also recover a Base64 clip if the
+replacement fails to start. A successful upload consumes the clip even
+if startup then fails. Check the destination for the uploaded file.
+
+If the encoder fails, the incomplete clip is discarded. You can start
+again normally. During app termination or activation the driver only logs
+the failure. Stopping afterward returns an empty string.
 
 Headless ApkSim targets 2 fps. For smoother capture set `APKSIM_WINDOW=1`
 in the example. See [platform requirements, limitations and timings](architecture.md#screen-recording-options).

@@ -184,30 +184,41 @@ test('a failed upload preserves the finalized clip without starting another enco
   assert.equal(stops, 1);
 });
 
-test('the previous upload completes before the replacement time limit starts', async (t) => {
-  const events: string[] = [];
-  const server = createServer((req, res) => {
-    req.resume();
-    req.on('end', () => {
-      events.push('upload');
-      res.end();
+for (const failStartup of [false, true]) {
+  test('upload completes once before replacement startup ' + (failStartup ? 'fails' : 'succeeds'), async (t) => {
+    const events: string[] = [];
+    const server = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        events.push('upload');
+        res.end();
+      });
     });
+    server.listen(0, '127.0.0.1');
+    t.after(() => {
+      server.close();
+    });
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const recorder = new ScreenRecorder(assert.fail, async (_, path) => {
+      events.push('start');
+      if (failStartup && events.length > 1) {
+        throw new errors.UnknownError('startup failed');
+      }
+      await writeFile(path, 'clip');
+      return async () => {};
+    });
+    await recorder.start(headless);
+    const remotePath = 'http://127.0.0.1:' + address.port + '/clip';
+    const options = {remotePath, method: 'POST', timeLimit: 1} as const;
+    if (failStartup) {
+      await assert.rejects(recorder.start(headless, options), /startup failed/);
+      assert.equal(await recorder.stop(options), '');
+    } else {
+      assert.equal(await recorder.start(headless, options), '');
+    }
+    await recorder.discard();
+    assert.deepEqual(events, ['start', 'upload', 'start']);
   });
-  server.listen(0, '127.0.0.1');
-  t.after(() => {
-    server.close();
-  });
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address !== 'string');
-  const recorder = new ScreenRecorder(assert.fail, async (_, path) => {
-    events.push('start');
-    await writeFile(path, 'clip');
-    return async () => {};
-  });
-  await recorder.start(headless);
-  const remotePath = 'http://127.0.0.1:' + address.port + '/clip';
-  assert.equal(await recorder.start(headless, {remotePath, timeLimit: 1}), '');
-  await recorder.discard();
-  assert.deepEqual(events, ['start', 'upload', 'start']);
-});
+}
