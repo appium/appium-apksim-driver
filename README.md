@@ -6,8 +6,13 @@ Run Android UI tests against the Android CLI APK simulator (ApkSim) with
 Appium 4. The driver launches apps through the CLI and sends native commands
 over a local Unix socket. Native sessions need no ADB or UiAutomator2 server.
 
-**Experimental.** ApkSim's socket protocol is undocumented. Use a trusted
-APK and client on a dedicated host. The simulator runs app code on that host.
+**Experimental.** ApkSim is experimental and its undocumented socket protocol
+may change. This driver will stay on **0.x** while ApkSim is experimental.
+Any 0.x release may introduce breaking changes. The earliest we will release
+a stable driver (1.0.0) is when ApkSim itself reaches a stable release.
+
+Use a trusted APK and client on a dedicated host. The simulator runs app code
+on that host.
 
 [Quick start](#install-and-run) · [UiAutomator2 compatibility](docs/compatibility.md) · [Ruby examples](docs/testing.md) · [All guides](#documentation)
 
