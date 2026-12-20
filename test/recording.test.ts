@@ -51,30 +51,18 @@ test('mobile recording accepts flat options and stops even after switching to a 
     assert.equal(options?.method, 'POST');
     return '';
   };
-  await driver.execute('mobile:startRecordingScreen', [
-    {forceRestart: true, timeLimit: 30, videoSize: '540x1200'},
-  ]);
+  await driver.execute('mobile:startRecordingScreen', [{forceRestart: true, timeLimit: 30, videoSize: '540x1200'}]);
   driver.context = 'WEBVIEW_demo';
-  await driver.execute('mobile: stopRecordingScreen', [
-    {method: 'POST', remotePath: 'https://example.org/clip'},
-  ]);
+  await driver.execute('mobile: stopRecordingScreen', [{method: 'POST', remotePath: 'https://example.org/clip'}]);
 });
 
-for (const options of [
-  {forceRestart: 'false'},
-  {bugReport: 'false'},
-  {timeLimit: true},
-  {bitRate: [500000]},
-]) {
+for (const options of [{forceRestart: 'false'}, {bugReport: 'false'}, {timeLimit: true}, {bitRate: [500000]}]) {
   test('invalid options leave the previous clip intact: ' + JSON.stringify(options), async (t) => {
     const driver = new ApkSimDriver();
     const stop = t.mock.method(ScreenRecorder.prototype, 'stop', async () => {
       throw Error('clip consumed');
     });
-    await assert.rejects(
-      driver.execute('mobile: startRecordingScreen', [options]),
-      errors.InvalidArgumentError,
-    );
+    await assert.rejects(driver.execute('mobile: startRecordingScreen', [options]), errors.InvalidArgumentError);
     assert.equal(stop.mock.callCount(), 0);
   });
 }

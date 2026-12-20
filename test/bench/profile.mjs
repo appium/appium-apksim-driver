@@ -36,7 +36,9 @@ function stats(groups, memory = false) {
       const line = readFileSync('/proc/' + pid + '/stat', 'utf8');
       // After removing pid and (comm), fields 5, 14 and 15 are pgrp, utime and stime.
       const f = line.slice(line.lastIndexOf(')') + 2).split(' ');
-      if (!groups.includes(+f[2])) continue;
+      if (!groups.includes(+f[2])) {
+        continue;
+      }
       matched.add(+f[2]);
       ticks += Number(f[11]) + Number(f[12]);
       if (memory && f[0] !== 'Z') {
@@ -44,7 +46,9 @@ function stats(groups, memory = false) {
         pss += Number(data.match(/^Pss:\s+(\d+)/m)[1]);
       }
     } catch (err) {
-      if (!['ENOENT', 'ESRCH'].includes(err.code)) throw err;
+      if (!['ENOENT', 'ESRCH'].includes(err.code)) {
+        throw err;
+      }
     }
   }
   assert.equal(matched.size, groups.length);
@@ -58,7 +62,9 @@ async function workload(clients, groups, locator) {
   const durations = await Promise.all(
     clients.map(async (cmd) => {
       const start = now();
-      for (let n = 0; n < 100; n++) assert((await cmd('/element', locator))[key]);
+      for (let n = 0; n < 100; n++) {
+        assert((await cmd('/element', locator))[key]);
+      }
       return elapsed(start);
     }),
   );
@@ -92,7 +98,9 @@ async function connect({slot, instance}, mode, begin, sessions) {
     assert(mode === 'tuned' ? settings.waitForIdleTimeout === 0 : settings.waitForIdleTimeout > 0);
   }
   while (!(await cmd('/source')).includes('text="Ready"')) {
-    if (now() - begin > 60000) throw new errors.TimeoutError('Missing Compose status');
+    if (now() - begin > 60000) {
+      throw new errors.TimeoutError('Missing Compose status');
+    }
     await delay(50);
   }
   return {cmd, session, ready: elapsed(begin)};
@@ -111,7 +119,11 @@ async function batch(server, width, mode, index) {
         return connect(slot, mode, begin, sessions);
       }),
     );
-    for (const r of attempts) if (r.status === 'rejected') throw r.reason;
+    for (const r of attempts) {
+      if (r.status === 'rejected') {
+        throw r.reason;
+      }
+    }
     const clients = attempts.map((r) => r.value.cmd);
     const groups = [server.pid, ...workers.map((run) => run.process.pid)];
     const paths = await Promise.all(
@@ -125,7 +137,9 @@ async function batch(server, width, mode, index) {
     await Promise.all(
       clients.map(async (cmd, i) => {
         assert.equal(await cmd(paths[i] + '/text'), 'slot' + i);
-        for (const loc of Object.values(locators)) assert((await cmd('/element', loc))[key]);
+        for (const loc of Object.values(locators)) {
+          assert((await cmd('/element', loc))[key]);
+        }
       }),
     );
     const row = {
@@ -136,7 +150,9 @@ async function batch(server, width, mode, index) {
       ready: attempts.map((r) => r.value.ready),
       pssMiB: stats(groups, true),
     };
-    for (const name of ['id', 'xpath']) row[name] = await workload(clients, groups, locators[name]);
+    for (const name of ['id', 'xpath']) {
+      row[name] = await workload(clients, groups, locators[name]);
+    }
     appendFileSync(file, JSON.stringify(row) + '\n');
     console.log('PASS', mode, width, index, row.session, row.ready, row.id.rps, row.xpath.rps, row.pssMiB);
   } finally {
@@ -155,13 +171,17 @@ if (needsRunner) {
   }
 }
 const apks = needsRunner ? [APKSIM_APP, APKSIM_TEST_APP] : [APKSIM_APP];
-for (const slot of slots) slot.sim = await prepare(slot.instance, apks);
+for (const slot of slots) {
+  slot.sim = await prepare(slot.instance, apks);
+}
 const server = await startServer(4787, 'error');
 const {call} = server;
 try {
   for (const width of sizes) {
     for (let i = 0; i < Number(reps); i++) {
-      for (const mode of backends) await batch(server, width, mode, i);
+      for (const mode of backends) {
+        await batch(server, width, mode, i);
+      }
       backends.push(backends.shift());
     }
   }

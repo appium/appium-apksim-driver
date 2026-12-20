@@ -10,7 +10,7 @@ For the shared Ruby smoke tests, see [test setup](testing.md).
 ## Reproduce
 
 Use Node 24 and a local Appium server with the driver registered. Run
-`npm ci` and `npm run build` first. Set `APPIUM_URL` if the server is not
+`npm install` and `npm run build` first. Set `APPIUM_URL` if the server is not
 on the default loopback port. Use only disposable devices and test APKs.
 The tests request clean app state. Use English, portrait, 1080 × 2400
 at 420 dpi. For ApkSim, enable `apksim:apksim_launch` on a trusted local

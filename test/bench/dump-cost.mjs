@@ -1,5 +1,6 @@
-import {createServer} from 'node:net';
 import {once} from 'node:events';
+import {createServer} from 'node:net';
+
 import {request, socketPath} from '../../build/lib/socket.js';
 import {snapshot} from '../../build/lib/source.js';
 
@@ -19,7 +20,9 @@ async function time(name, fn) {
   for (let i = 0; i < 35; i++) {
     const start = performance.now();
     await fn();
-    if (i >= 5) samples.push(performance.now() - start);
+    if (i >= 5) {
+      samples.push(performance.now() - start);
+    }
   }
   samples.sort((a, b) => a - b);
   console.log(name, ((samples[14] + samples[15]) / 2).toFixed(3), samples[28].toFixed(3));
@@ -29,7 +32,9 @@ try {
   console.log('operation median_ms p95_ms');
   let same = 0;
   await time('live', async () => {
-    if (dump.equals(await request(path, 'dump-views'))) same++;
+    if (dump.equals(await request(path, 'dump-views'))) {
+      same++;
+    }
   });
   console.log('identical', same, 'of 35');
   const info = JSON.parse((await request(path, 'windows')).toString());

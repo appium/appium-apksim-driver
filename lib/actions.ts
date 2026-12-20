@@ -36,15 +36,18 @@ export interface Touch {
 }
 
 export function isElementMove(step: Step): step is Step & {origin: Record<string, string>} {
-  if (step.type !== 'pointerMove' || typeof step.origin !== 'object') return false;
+  if (step.type !== 'pointerMove' || typeof step.origin !== 'object') {
+    return false;
+  }
   const id = step.origin?.[ELEMENT_KEY];
   return typeof id === 'string' && id.length > 0;
 }
 
 export function durationOf(step: Pick<Step, 'duration'>) {
   const {duration = 0} = step;
-  if (!Number.isInteger(duration) || duration < 0 || duration > MAX_ACTION_DURATION_MS)
+  if (!Number.isInteger(duration) || duration < 0 || duration > MAX_ACTION_DURATION_MS) {
     throw new errors.InvalidArgumentError(`Expected a duration of 0–${MAX_ACTION_DURATION_MS} ms`);
+  }
   return duration;
 }
 
@@ -56,8 +59,9 @@ function moveTo(step: Step, previous?: Point): Point {
     !Number.isSafeInteger(x) ||
     typeof y !== 'number' ||
     !Number.isSafeInteger(y)
-  )
+  ) {
     throw new errors.InvalidArgumentError('Expected a viewport move or an offset from a previous move');
+  }
   let left = x;
   let top = y;
   if (origin === 'pointer' && previous) {
@@ -66,8 +70,9 @@ function moveTo(step: Step, previous?: Point): Point {
   } else if (origin !== 'viewport') {
     throw new errors.InvalidArgumentError('Relative touch moves require a previous position');
   }
-  if (![left, top].every((v) => Number.isSafeInteger(v) && v >= 0))
+  if (![left, top].every((v) => Number.isSafeInteger(v) && v >= 0)) {
     throw new errors.InvalidArgumentError('Invalid touch coordinates');
+  }
   return {x: left, y: top, duration: durationOf(step)};
 }
 
@@ -76,8 +81,9 @@ export function isTouchSource(source: Source) {
 }
 
 export function parseTouch(actions: Source[]): Touch {
-  if (actions.length !== 1 || !isTouchSource(actions[0]))
+  if (actions.length !== 1 || !isTouchSource(actions[0])) {
     throw new errors.InvalidArgumentError('Expected one complete touch gesture');
+  }
   return parseTouchSteps(actions[0].actions);
 }
 
@@ -85,8 +91,9 @@ export function parseTouch(actions: Source[]): Touch {
 export function parseTouchSteps(steps: Step[]): Touch {
   const [first, down] = steps;
   const up = steps.at(-1);
-  if (down?.type !== 'pointerDown' || down.button !== 0 || up?.type !== 'pointerUp' || up.button !== 0)
+  if (down?.type !== 'pointerDown' || down.button !== 0 || up?.type !== 'pointerUp' || up.button !== 0) {
     throw new errors.InvalidArgumentError('Expected one complete touch gesture');
+  }
   const start = moveTo(first);
   const path: Touch['path'] = [];
   let current = start;
@@ -104,7 +111,9 @@ export function parseTouchSteps(steps: Step[]): Touch {
 // Selenium Ruby pads the second pointer with zero-length pauses after release.
 export function pinchSteps({actions}: Source) {
   let end = actions.length;
-  while (end && actions[end - 1].type === 'pause' && durationOf(actions[end - 1]) === 0) end--;
+  while (end && actions[end - 1].type === 'pause' && durationOf(actions[end - 1]) === 0) {
+    end--;
+  }
   return end === actions.length ? actions : actions.slice(0, end);
 }
 
@@ -131,9 +140,7 @@ export function pinchFromTouches(a: Touch, b: Touch) {
     r.y !== y ||
     l.duration !== r.duration
   ) {
-    throw new errors.UnsupportedOperationError(
-      'Expected one symmetric horizontal pinch with equal move durations',
-    );
+    throw new errors.UnsupportedOperationError('Expected one symmetric horizontal pinch with equal move durations');
   }
   return {x, y, from: right.start.x - x, to: r.x - x, duration: l.duration};
 }
@@ -165,17 +172,22 @@ export function areaPinch(
     y < 0 ||
     width < 5 ||
     height < 1
-  )
+  ) {
     throw new errors.InvalidArgumentError('Provide an elementId or a valid pinch rectangle');
-  if (!Number.isFinite(percent) || percent <= 0 || percent > 1)
+  }
+  if (!Number.isFinite(percent) || percent <= 0 || percent > 1) {
     throw new errors.InvalidArgumentError('Pinch percent must be in (0, 1]');
-  if (!Number.isFinite(speed) || speed <= 0)
+  }
+  if (!Number.isFinite(speed) || speed <= 0) {
     throw new errors.InvalidArgumentError('Pinch speed must be positive');
+  }
 
   // Keep the two contacts distinct and inside the horizontal bounds.
   const center = Math.floor(x + width / 2);
   const radius = Math.min(center - Math.ceil(x), Math.ceil(x + width) - 1 - center);
-  if (radius < 2) throw new errors.InvalidArgumentError('Pinch area is too small');
+  if (radius < 2) {
+    throw new errors.InvalidArgumentError('Pinch area is too small');
+  }
   const outer = Math.max(2, Math.round(radius * percent));
   const duration = Math.max(1, Math.round((1000 * (outer - 1)) / speed));
   durationOf({duration});

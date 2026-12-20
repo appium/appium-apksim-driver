@@ -1,4 +1,4 @@
-# appium-apksim-driver
+# @appium/apksim-driver
 
 [![Android compatibility](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml)
 
@@ -35,7 +35,7 @@ driver installation directory.
 git clone https://github.com/appium/appium-apksim-driver.git
 cd appium-apksim-driver
 ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- version
-npm ci
+npm install
 npm run build
 export APPIUM_HOME="$HOME/.appium-apksim"
 npx --no-install appium driver install --source=local "$PWD"

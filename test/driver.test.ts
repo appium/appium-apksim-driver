@@ -101,34 +101,26 @@ test('accumulates relative moves across a pause and validates the full path befo
   };
   const move = {type: 'pointerMove', origin: 'pointer', x: 10, y: -100, duration: 0};
   const actions = swipe.actions.toSpliced(2, 1, move, {type: 'pause', duration: 1}, move);
-  for (const invalid of [
-    {x: -31},
-    {y: -701},
-    {duration: -1},
-    {duration: 5001},
-    {x: 0.5},
-    {origin: 'invalid'},
-  ]) {
-    await assert.rejects(
-      driver.performActions([{...swipe, actions: actions.with(4, {...move, ...invalid})}]),
-      {name: 'InvalidArgumentError'},
-    );
+  for (const invalid of [{x: -31}, {y: -701}, {duration: -1}, {duration: 5001}, {x: 0.5}, {origin: 'invalid'}]) {
+    await assert.rejects(driver.performActions([{...swipe, actions: actions.with(4, {...move, ...invalid})}]), {
+      name: 'InvalidArgumentError',
+    });
   }
   assert.deepEqual(calls, []);
   await driver.performActions([{...swipe, actions}]);
   assert.deepEqual(calls, ['input down 20 800', 'input move 30 700', 'input move 40 600', 'input up 40 600']);
 });
 
-const paused = (duration: number) => [
-  {...swipe, actions: swipe.actions.toSpliced(2, 0, {type: 'pause', duration})},
-];
+const paused = (duration: number) => [{...swipe, actions: swipe.actions.toSpliced(2, 0, {type: 'pause', duration})}];
 test('honors the pause used by MCP scroll and cancels interrupted touches', async () => {
   assert.equal(parseTouch(paused(250)).path[0], 250);
   const driver = new ApkSimDriver();
   const calls: string[] = [];
   driver.command = async (cmd) => {
     calls.push(cmd);
-    if (cmd.startsWith('input move')) throw Error('interrupted');
+    if (cmd.startsWith('input move')) {
+      throw Error('interrupted');
+    }
     return Buffer.alloc(0);
   };
   await assert.rejects(driver.performActions(paused(1)), /interrupted/);
@@ -159,7 +151,9 @@ test('uses one snapshot before tapping an editor and checks focus again after th
   };
   driver.command = async (cmd) => {
     calls.push(cmd);
-    if (cmd === 'input tap 40 16') view.focused = true;
+    if (cmd === 'input tap 40 16') {
+      view.focused = true;
+    }
     return Buffer.from('{"connection":"active"}');
   };
   await driver.setValue('ok', id);
@@ -275,7 +269,9 @@ test('validates paired key actions before sending text', async () => {
 test('element screenshots preserve the full PNG or crop the current frame with alpha', async (t) => {
   const driver = new ApkSimDriver();
   const image = new PNG({width: 4, height: 3});
-  for (let i = 0; i < image.data.length; i++) image.data[i] = i * 5;
+  for (let i = 0; i < image.data.length; i++) {
+    image.data[i] = i * 5;
+  }
   let frame = PNG.sync.write(image, {filterType: 2});
   let captures = 0;
   driver.command = async (line) => {

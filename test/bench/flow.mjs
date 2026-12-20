@@ -44,13 +44,17 @@ export async function exercise(call, row, instance) {
     let actual;
     do {
       actual = await cmd(path + '/text');
-      if (actual === text) return;
+      if (actual === text) {
+        return;
+      }
       await delay(25);
     } while (performance.now() < deadline);
     assert.equal(actual, text);
   }
   try {
-    if (!socket) await cmd('/appium/settings', {settings: {disableIdLocatorAutocompletion: true}});
+    if (!socket) {
+      await cmd('/appium/settings', {settings: {disableIdLocatorAutocompletion: true}});
+    }
     if (row.backend === 'tuned') {
       await cmd('/appium/settings', {settings: {waitForIdleTimeout: 0}});
       assert.equal((await cmd('/appium/settings')).waitForIdleTimeout, 0);
@@ -62,7 +66,9 @@ export async function exercise(call, row, instance) {
     if (['xpath', 'files'].includes(process.env.APKSIM_BENCH)) {
       const {compareXPath} = await import('./xpath.mjs');
       const blocks = Number(process.env.APKSIM_BLOCKS ?? 1);
-      if (blocks === 1) return await compareXPath(cmd, row);
+      if (blocks === 1) {
+        return await compareXPath(cmd, row);
+      }
       assert(Number.isSafeInteger(blocks) && blocks > 1);
       row.blocks = [];
       for (let index = 0; index < blocks; index++) {
@@ -84,7 +90,9 @@ export async function exercise(call, row, instance) {
       for (const [name, task] of Object.entries(tasks)) {
         await task();
         const start = performance.now();
-        for (let i = 0; i < count; i++) await task();
+        for (let i = 0; i < count; i++) {
+          await task();
+        }
         row[name] = +((performance.now() - start) / count).toFixed(3);
       }
       return;

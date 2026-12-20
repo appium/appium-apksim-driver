@@ -1,5 +1,6 @@
-import {locate, snapshot} from '../../build/lib/source.js';
 import assert from 'node:assert/strict';
+
+import {locate, snapshot} from '../../build/lib/source.js';
 console.log('Children | Selector | Repeat (ms) | Reused DOM (ms) | New tree (ms)');
 for (const count of [20, 500, 700]) {
   const windows = [
@@ -29,12 +30,16 @@ for (const count of [20, 500, 700]) {
       const samples = [];
       for (let i = 0; i < 25; i++) {
         const t = mode === 'fresh' ? snapshot({windows}) : tree;
-        if (mode === 'dom') t.lastXPath = undefined;
+        if (mode === 'dom') {
+          t.lastXPath = undefined;
+        }
         const start = performance.now();
         const found = locate(t, using, selector, scoped ? t.all[0] : undefined);
         const time = performance.now() - start;
         assert.equal(found.length, 1);
-        if (i >= 5) samples.push(time);
+        if (i >= 5) {
+          samples.push(time);
+        }
       }
       samples.sort((a, b) => a - b);
       stats.push(((samples[9] + samples[10]) / 2).toFixed(5));

@@ -58,19 +58,15 @@ try {
     ],
     [list, {scrollable: 'true', selected: 'false', checked: 'false'}],
   ]) {
-    for (const [name, value] of Object.entries(expected))
+    for (const [name, value] of Object.entries(expected)) {
       assert.equal(await attr(element, name), value, name);
+    }
   }
   await assert.rejects(attr(editor, 'unknown'), {code: 'unknown command'});
   assert.equal((await cmd('/elements', {using: 'xpath', value: '//*[@name="Submit"]'})).length, 0);
   console.log('Activity and attributes passed');
   await find('row0');
-  await touch([
-    move('viewport', startX, bottom),
-    down,
-    move('pointer', 0, -Math.round(height * 0.55), 550),
-    up,
-  ]);
+  await touch([move('viewport', startX, bottom), down, move('pointer', 0, -Math.round(height * 0.55), 550), up]);
   await wait(650);
   await find('row9');
   const visible = (value) => cmd('/elements', {using: 'id', value});

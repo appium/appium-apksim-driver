@@ -9,8 +9,9 @@ export function createRequest(base, timeout) {
       signal: AbortSignal.timeout(timeout),
     });
     const {value} = await response.json();
-    if (!response.ok)
+    if (!response.ok) {
       throw Object.assign(new Error(value?.message ?? response.statusText), {code: value?.error});
+    }
     return value;
   };
 }

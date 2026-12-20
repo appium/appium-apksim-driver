@@ -7,10 +7,10 @@
  * @module launch
  */
 
-import {fileURLToPath} from 'node:url';
 import {mkdtemp} from 'node:fs/promises';
 import {basename, dirname, isAbsolute, join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
 
 import {
   ApkSim,
@@ -57,24 +57,38 @@ function createSim(instance: string) {
 
 export function appOptions(opts: LaunchOptions): StartAppOptions {
   const {app, appPackage, appActivity, apksimProfile, apksimSensorPose} = opts;
-  if (opts.autoLaunch === false && !appPackage)
+  if (opts.autoLaunch === false && !appPackage) {
     throw new ApkSimArgumentError('autoLaunch=false requires appPackage');
-  if (opts.fullReset && !app) throw new ApkSimArgumentError('fullReset requires a standalone APK');
-  if (apksimSensorPose != null && !SENSOR_POSES.includes(apksimSensorPose))
+  }
+  if (opts.fullReset && !app) {
+    throw new ApkSimArgumentError('fullReset requires a standalone APK');
+  }
+  if (apksimSensorPose != null && !SENSOR_POSES.includes(apksimSensorPose)) {
     throw new ApkSimArgumentError('Unknown sensor pose');
-  if (apksimProfile != null && !DEVICE_PROFILES.includes(apksimProfile))
+  }
+  if (apksimProfile != null && !DEVICE_PROFILES.includes(apksimProfile)) {
     throw new ApkSimArgumentError('Unsupported apksim profile');
-  if (appPackage && !/^\w+(?:\.\w+)*$/.test(appPackage)) throw new ApkSimArgumentError('Invalid appPackage');
-  if (appActivity != null && !/^\.?[\w$]+(?:\.[\w$]+)*$/.test(appActivity))
+  }
+  if (appPackage && !/^\w+(?:\.\w+)*$/.test(appPackage)) {
+    throw new ApkSimArgumentError('Invalid appPackage');
+  }
+  if (appActivity != null && !/^\.?[\w$]+(?:\.[\w$]+)*$/.test(appActivity)) {
     throw new ApkSimArgumentError('Invalid appActivity');
-  if (app && (!isAbsolute(app) || !app.endsWith('.apk')))
+  }
+  if (app && (!isAbsolute(app) || !app.endsWith('.apk'))) {
     throw new ApkSimArgumentError('Expected an absolute local .apk path');
+  }
   // Match the emulator's insets at layout time. Never accept a client-supplied file path.
-  const profile = apksimProfile === 'phone-bars'
-    ? fileURLToPath(new URL('../../android/profiles/phone-bars.json', import.meta.url))
-    : apksimProfile;
-  if (app) return {app, appActivity, profile};
-  if (appPackage) return {appPackage, appActivity, profile};
+  const profile =
+    apksimProfile === 'phone-bars'
+      ? fileURLToPath(new URL('../../android/profiles/phone-bars.json', import.meta.url))
+      : apksimProfile;
+  if (app) {
+    return {app, appActivity, profile};
+  }
+  if (appPackage) {
+    return {appPackage, appActivity, profile};
+  }
   throw new ApkSimArgumentError('Expected app or appPackage');
 }
 
@@ -99,9 +113,12 @@ async function installedApk({apksimInstance, appPackage}: LaunchOptions) {
   // listPackages only returns names. A clean session also needs the APK path.
   const stdout = await sim.exec(['list', '--instance', sim.instance, '--json']);
   const pkg = JSON.parse(stdout).find((item: {packageName: string}) => item.packageName === appPackage);
-  if (!pkg) throw new ApkSimArgumentError('Package is not installed: ' + appPackage);
-  if (pkg.splits?.length)
+  if (!pkg) {
+    throw new ApkSimArgumentError('Package is not installed: ' + appPackage);
+  }
+  if (pkg.splits?.length) {
     throw new ApkSimArgumentError('Clean launch of split APKs requires noReset=true or a standalone APK');
+  }
   const file = pkg.baseApk;
   if (
     typeof file !== 'string' ||
@@ -120,13 +137,13 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
   if (opts.apksimWebViewRunner) {
     const usesInstalledPackage = opts.appPackage && !opts.app && opts.noReset !== false;
     if (!runnerReady || !usesInstalledPackage || hasNativeLaunchOptions(opts)) {
-      throw new ApkSimArgumentError(
-        'WebView runner requires an installed appPackage and no other launch options',
-      );
+      throw new ApkSimArgumentError('WebView runner requires an installed appPackage and no other launch options');
     }
   }
   let path = socketPath(instance);
-  if (reservedInstances.has(instance)) throw new ApkSimEnvironmentError('Instance already in use');
+  if (reservedInstances.has(instance)) {
+    throw new ApkSimEnvironmentError('Instance already in use');
+  }
   reservedInstances.add(instance);
   let cleanDir: string | undefined;
   let display: Awaited<ReturnType<typeof startDisplay>> | undefined;
@@ -135,7 +152,9 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
     try {
       await display?.stop();
     } finally {
-      if (cleanDir) await fs.rimraf(cleanDir);
+      if (cleanDir) {
+        await fs.rimraf(cleanDir);
+      }
     }
   };
   try {
@@ -160,9 +179,12 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
     let active: Awaited<ReturnType<typeof startApp>> | undefined;
     if (opts.autoLaunch === false) {
       await ensureStopped(path);
-      if (target.app) await sim.install(target.app);
-      if (!(await isInstalled(opts.appPackage!)))
+      if (target.app) {
+        await sim.install(target.app);
+      }
+      if (!(await isInstalled(opts.appPackage!))) {
         throw new ApkSimArgumentError('Package is not installed: ' + opts.appPackage);
+      }
     } else {
       active = await startApp(target);
     }
@@ -204,7 +226,9 @@ async function ensureStopped(path: string) {
   try {
     await request(path, 'ping');
   } catch (err) {
-    if (['ENOENT', 'ECONNREFUSED'].includes((err as NodeJS.ErrnoException).code ?? '')) return;
+    if (['ENOENT', 'ECONNREFUSED'].includes((err as NodeJS.ErrnoException).code ?? '')) {
+      return;
+    }
     throw err;
   }
   throw new ApkSimEnvironmentError('Instance already running. Attach without app or appPackage');
@@ -212,17 +236,14 @@ async function ensureStopped(path: string) {
 
 async function hasViewRoot(path: string) {
   const dump = await request(path, 'dump-views', LAUNCH_COMMAND_TIMEOUT_MS).catch(() => null);
-  if (!dump) return false;
+  if (!dump) {
+    return false;
+  }
   const {windows} = JSON.parse(dump.toString());
   return windows.some((window: {root?: object}) => window.root);
 }
 
-async function startAndWait(
-  sim: ApkSim,
-  path: string,
-  options: StartAppOptions,
-  runnerReady?: () => boolean,
-) {
+async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions, runnerReady?: () => boolean) {
   await ensureStopped(path);
   let diagnostic = '';
   const onStderrLine = (line: string) => {
@@ -240,7 +261,9 @@ async function startAndWait(
   async function stopApp() {
     if (run.process.isRunning) {
       // Instrumentation finishes when deleteSession closes the WebView bridge.
-      if (!runnerReady) await request(path, 'quit', LAUNCH_COMMAND_TIMEOUT_MS).catch(() => {});
+      if (!runnerReady) {
+        await request(path, 'quit', LAUNCH_COMMAND_TIMEOUT_MS).catch(() => {});
+      }
       await Promise.race([run.exited, wait(LAUNCH_COMMAND_TIMEOUT_MS, null, {ref: false})]);
     }
     await run.stop();
@@ -250,7 +273,9 @@ async function startAndWait(
     const deadline = performance.now() + LAUNCH_TIMEOUT_MS;
     while (run.process.isRunning && performance.now() < deadline) {
       const ready = runnerReady ? runnerReady() : await hasViewRoot(path);
-      if (ready) return {stopApp, pid: run.process.pid};
+      if (ready) {
+        return {stopApp, pid: run.process.pid};
+      }
       await wait(runnerReady ? 50 : 40);
     }
     throw await launchFailure(run, runnerReady ? 'instrument' : 'run', () => diagnostic);
@@ -266,7 +291,9 @@ export async function launchFailure(
   stderr: () => string,
 ): Promise<Error> {
   const message = (reason: string) => [reason, stderr().trim()].filter(Boolean).join(': ');
-  if (run.process.isRunning) return new errors.TimeoutError(message('Launch timed out'));
+  if (run.process.isRunning) {
+    return new errors.TimeoutError(message('Launch timed out'));
+  }
   // Wait for the CLI's output streams to close before reading the last diagnostic.
   const {code, signal} = await run.exited;
   return new ApkSimCommandError(command, message('Launch failed (' + (signal ?? 'exit code ' + code) + ')'), {

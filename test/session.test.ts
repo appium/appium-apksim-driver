@@ -79,8 +79,11 @@ test('uses focused window for source, active element and lookup until settings c
     root: {class: 'android.widget.Button', focused: true, text},
   }));
   driver.command = async (cmd) => {
-    if (cmd === 'back') windows.shift();
-    else assert.ok(['windows', 'dump-views'].includes(cmd));
+    if (cmd === 'back') {
+      windows.shift();
+    } else {
+      assert.ok(['windows', 'dump-views'].includes(cmd));
+    }
     return Buffer.from(JSON.stringify({windows}));
   };
   assert.equal(await driver.getCurrentPackage(), appPackage);
@@ -205,7 +208,9 @@ test('distinguishes missing and stopped packages and invalidates elements on ter
   };
   driver.command = async (line) => {
     assert.equal(line, 'ping');
-    if (!running) throw Object.assign(Error('stopped'), {code: 'ENOENT'});
+    if (!running) {
+      throw Object.assign(Error('stopped'), {code: 'ENOENT'});
+    }
     return Buffer.from('pong');
   };
   driver.refs.set('old', {path: '0', identity: 'old'});
@@ -267,7 +272,9 @@ test('large result sets keep both new references and existing IDs usable', async
   const refs = await driver.findElOrEls('class name', 'Text', true);
   assert.equal(refs.length, children.length);
   assert.deepEqual(refs.at(-1), existing);
-  for (const i of [0, 500, 1000]) assert.equal(await driver.getText(Object.values(refs[i])[0]), String(i));
+  for (const i of [0, 500, 1000]) {
+    assert.equal(await driver.getText(Object.values(refs[i])[0]), String(i));
+  }
   assert.equal(driver.refs.size, children.length);
   assert.equal(driver.idsByPath.size, children.length);
 });
@@ -299,8 +306,7 @@ for (const byId of [true, false]) {
 
 test('native Ruby activity and package helpers use the focused window', async () => {
   const driver = new ApkSimDriver();
-  driver.command = async () =>
-    Buffer.from(JSON.stringify({windows: [{focused: true, title: 'demo/demo.Main'}]}));
+  driver.command = async () => Buffer.from(JSON.stringify({windows: [{focused: true, title: 'demo/demo.Main'}]}));
   for (const prefix of ['mobile:', 'mobile: ']) {
     assert.equal(await driver.execute(prefix + 'getCurrentActivity', [{}]), '.Main');
     assert.equal(await driver.execute(prefix + 'getCurrentPackage', [{}]), 'demo');

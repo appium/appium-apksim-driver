@@ -1,5 +1,5 @@
-import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
 import {ApkSimDriver} from '../lib/driver.js';
@@ -99,11 +99,7 @@ test('XPath 2 functions match the original elements and list overflow is scrolla
         },
       ],
     });
-  for (const query of [
-    '//*[matches(@text,"^Sam")]',
-    '//*[ends-with(@text,"ple")]',
-    '//*[@scrollable="true"]',
-  ]) {
+  for (const query of ['//*[matches(@text,"^Sam")]', '//*[ends-with(@text,"ple")]', '//*[@scrollable="true"]']) {
     assert.equal((await driver.findElOrEls('xpath', query, true)).length, 1);
   }
 });
@@ -393,7 +389,9 @@ test('failed activation stops the process so retry applies the environment again
     },
   };
   driver.configureEnvironment = async () => {
-    if (++attempts === 1) throw Error('configuration failed');
+    if (++attempts === 1) {
+      throw Error('configuration failed');
+    }
   };
   await assert.rejects(driver.activateApp('demo'), /configuration failed/);
   assert.equal(running, false);

@@ -1,6 +1,8 @@
 {
+  "extends": "@appium/tsconfig/tsconfig.json",
   "compilerOptions": {
     "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "target": "ES2023",
     "types": ["node"],
     "strict": true,

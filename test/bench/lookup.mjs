@@ -18,12 +18,18 @@ export async function lookup(cmd, row) {
     compound: () => find('xpath', '//android.widget.EditText[@resource-id="editor" and @enabled="true"]'),
     text: async () => assert.equal(await cmd('/element/' + editor + '/text'), ''),
   };
-  for (const fn of Object.values(cases)) await fn();
+  for (const fn of Object.values(cases)) {
+    await fn();
+  }
   const entries = Object.entries(cases);
-  for (let i = 0; i < row.index % entries.length; i++) entries.push(entries.shift());
+  for (let i = 0; i < row.index % entries.length; i++) {
+    entries.push(entries.shift());
+  }
   for (const [name, fn] of entries) {
     const start = performance.now();
-    for (let i = 0; i < 100; i++) await fn();
+    for (let i = 0; i < 100; i++) {
+      await fn();
+    }
     row[name] = +(performance.now() - start).toFixed(2);
   }
 }

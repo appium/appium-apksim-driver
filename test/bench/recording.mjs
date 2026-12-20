@@ -1,6 +1,7 @@
 // Compare the same session with capture off/on, reversing order in round two.
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
+
 import {mobile} from '../request.mjs';
 import {open, until} from './sessions.mjs';
 
@@ -25,7 +26,9 @@ try {
   await step();
   const samples = [[], []];
   for (const capture of [0, 1, 1, 0]) {
-    if (capture) await start({videoSize: '540x1200'});
+    if (capture) {
+      await start({videoSize: '540x1200'});
+    }
     const begin = performance.now();
     let count = 0;
     do {
@@ -33,7 +36,9 @@ try {
       count++;
     } while (performance.now() - begin < 3000);
     samples[capture].push((count * 1000) / (performance.now() - begin));
-    if (capture) check(await stop());
+    if (capture) {
+      check(await stop());
+    }
   }
   const [off, on] = samples.map(([a, b]) => (a + b) / 2);
   console.log(

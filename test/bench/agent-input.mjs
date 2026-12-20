@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {basename} from 'node:path';
+
 import {DOMParser} from '@xmldom/xmldom';
 import {getEncoding} from 'js-tiktoken';
 
@@ -19,7 +20,9 @@ function nodesOf(source) {
     nodes.push(node);
     node.children?.forEach(visit);
   }
-  for (const window of JSON.parse(source)) window.content.forEach(visit);
+  for (const window of JSON.parse(source)) {
+    window.content.forEach(visit);
+  }
   return nodes;
 }
 

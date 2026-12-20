@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
+
 import {key, mobile, request} from '../request.mjs';
 
 const common = JSON.parse(process.env.APPIUM_CAPS);
@@ -24,7 +25,9 @@ for (const [name, options] of Object.entries({
     'appium:appWaitPackage': pkg,
     'appium:appWaitDuration': 10000,
   };
-  for (const [k, v] of Object.entries(options)) caps['appium:' + k] = v;
+  for (const [k, v] of Object.entries(options)) {
+    caps['appium:' + k] = v;
+  }
   try {
     const session = await call('/session', {capabilities: {alwaysMatch: caps, firstMatch: [{}]}});
     path = '/session/' + session.sessionId;
@@ -33,14 +36,15 @@ for (const [name, options] of Object.entries({
     row.state = await app('app_state');
     if (name !== 'deferred') {
       row.activity = await activity();
-      const counter =
-        '/element/' + (await call('/element', {using: 'accessibility id', value: 'Counter'}))[key];
+      const counter = '/element/' + (await call('/element', {using: 'accessibility id', value: 'Counter'}))[key];
       row.count = await call(counter + '/text');
       await call(counter + '/click', {});
       const deadline = Date.now() + 4500;
       do {
         row.next = await call(counter + '/text');
-        if (row.next !== row.count) break;
+        if (row.next !== row.count) {
+          break;
+        }
         await wait(100);
       } while (Date.now() < deadline);
     }
@@ -56,7 +60,9 @@ for (const [name, options] of Object.entries({
       do {
         row.active = await app('app_state');
         row.after = await activity();
-        if (row.active === 4 && row.after === '.MainActivity') break;
+        if (row.active === 4 && row.after === '.MainActivity') {
+          break;
+        }
         await wait(200);
       } while (Date.now() < deadline);
     }
@@ -79,7 +85,9 @@ for (const [name, options] of Object.entries({
     }
   } finally {
     console.log(JSON.stringify(row));
-    if (path) await call('', undefined, 'DELETE');
+    if (path) {
+      await call('', undefined, 'DELETE');
+    }
     path = '';
   }
 }

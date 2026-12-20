@@ -11,8 +11,9 @@ export class RunnerDriver extends BaseDriver {
     try {
       const slot = this.opts.comparisonSlot;
       const port = slot === undefined ? 6790 : 16790 + slot;
-      if (slot !== undefined && (!Number.isInteger(slot) || slot < 0 || slot > 3))
+      if (slot !== undefined && (!Number.isInteger(slot) || slot < 0 || slot > 3)) {
         throw new api.errors.InvalidArgumentError('Invalid comparison slot');
+      }
       this.proxy = new WebDriverProxy({server: '127.0.0.1', port, base: '', timeout: 15000});
       await this.proxy.command('/session', 'POST', {
         capabilities: {
