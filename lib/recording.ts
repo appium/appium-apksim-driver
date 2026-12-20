@@ -109,65 +109,39 @@ interface Source {
   window?: Pick<Awaited<ReturnType<typeof launch>>, 'pid' | 'display'>;
 }
 
-async function begin(source: Source, path: string, config: ReturnType<typeof recordingOptions>) {
-  const {size, rate, seconds} = config;
-  const {window, command} = source;
-  const display = window?.display;
-  const mac = window && process.platform === 'darwin';
+type RecordingConfig = ReturnType<typeof recordingOptions>;
 
+async function startFfmpeg({window, command}: Source, path: string, config: RecordingConfig) {
+  const {size, rate, seconds} = config;
+  const display = window?.display;
   const scale = size ? 'scale=' + size.replace('x', ':') : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
   const args = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1'];
   if (display) {
     const area = await display.captureArea(String(await command('window')));
     args.push('-f', 'x11grab', '-draw_mouse', '0', '-framerate', String(WINDOW_FPS), ...area);
-  } else if (!mac) {
-    args.push(
-      '-probesize',
-      '32',
-      '-analyzeduration',
-      '1',
-      '-threads',
-      '1',
-      '-f',
-      'image2pipe',
-      '-framerate',
-      String(HEADLESS_FPS),
-      '-c:v',
-      'png',
-      '-i',
-      'pipe:0',
-    );
+  } else {
+    args.push('-probesize', '32', '-analyzeduration', '1', '-threads', '1');
+    args.push('-f', 'image2pipe', '-framerate', String(HEADLESS_FPS), '-c:v', 'png', '-i', 'pipe:0');
   }
-  args.push(
-    '-t',
-    String(seconds),
-    '-an',
-    '-vf',
-    scale,
-    '-c:v',
-    'libx264',
-    '-pix_fmt',
-    'yuv420p',
-    '-b:v',
-    String(rate),
-    '-preset',
-    'veryfast',
-    '-tune',
-    'zerolatency',
-    '-threads',
-    '2',
-    path,
-  );
+  args.push('-t', String(seconds), '-an', '-vf', scale);
+  args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-b:v', String(rate));
+  args.push('-preset', 'veryfast', '-tune', 'zerolatency', '-threads', '2', path);
+  return spawn('ffmpeg', args, {env: {...process.env, ...display?.env}});
+}
+
+async function begin(source: Source, path: string, config: RecordingConfig) {
+  const {window, command} = source;
+  const mac = window && process.platform === 'darwin';
   const child = mac
     ? spawn('xcrun', [
         'swift',
         fileURLToPath(new URL('../../macos/record.swift', import.meta.url)),
         await windowOwners(window.pid!),
         path,
-        size ?? '',
+        config.size ?? '',
         String(WINDOW_FPS),
       ])
-    : spawn('ffmpeg', args, {env: {...process.env, ...display?.env}});
+    : await startFfmpeg(source, path, config);
   let diagnostic = '';
   let stopping = false;
   let failure: Error | undefined;
@@ -226,7 +200,7 @@ async function begin(source: Source, path: string, config: ReturnType<typeof rec
       }),
     ]);
     child.stdout.resume();
-    timer = setTimeout(finish, seconds * 1000).unref();
+    timer = setTimeout(finish, config.seconds * 1000).unref();
   } catch (err) {
     finish();
     await closed;

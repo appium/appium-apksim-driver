@@ -33,6 +33,13 @@ export async function startDisplay() {
     if (code !== 0) throw new errors.UnknownError('Cannot set X11 credentials');
   };
   let stopServer: (() => Promise<void>) | undefined;
+  const stop = async () => {
+    try {
+      await stopServer?.();
+    } finally {
+      await fs.rimraf(dir);
+    }
+  };
   try {
     await writeFile(auth, '', {mode: 0o600});
     await authorize(':0');
@@ -83,14 +90,10 @@ export async function startDisplay() {
         const [, size, x, y] = geometry;
         return ['-video_size', size, '-i', DISPLAY + '+' + x + ',' + y];
       },
-      async stop() {
-        await stopServer?.();
-        await fs.rimraf(dir);
-      },
+      stop,
     };
   } catch (err) {
-    await stopServer?.();
-    await fs.rimraf(dir);
+    await stop();
     throw new errors.UnknownError('Cannot start private Xvfb display: ' + (err as Error).message);
   }
 }
