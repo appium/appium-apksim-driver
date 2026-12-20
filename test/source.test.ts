@@ -335,3 +335,19 @@ test('custom RecyclerView rows use content to detect recycling', async () => {
   row.text = 'Replacement';
   await assert.rejects(driver.getText(entry), /stale/i);
 });
+
+test('limits XPath on the document and on scoped subtrees without rejecting literal text', async () => {
+  const {driver, row} = fixture();
+  row.text = '1 to 3';
+  const tree = await driver.tree();
+  for (const scope of [undefined, tree.all[0]]) {
+    for (const query of [
+      '//*[count(1 to 3) = 3]',
+      '//*[count((1) (: test :) to (4)) = 4]',
+      '//*[@text="' + 'a'.repeat(16384) + '"]',
+    ]) {
+      assert.throws(() => locate(tree, 'xpath', query, scope), {name: 'InvalidSelectorError'});
+    }
+    assert.equal(locate(tree, 'xpath', './/*[contains(@text,"1 to 3")]', scope).length, 1);
+  }
+});

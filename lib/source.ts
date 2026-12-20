@@ -17,6 +17,7 @@ import {
   INVALID_XML,
   INVALID_XML_CHARS,
   NATIVE_STRATEGIES,
+  MAX_XPATH_LENGTH,
   STABLE_XPATH_FUNCTIONS,
   XML_ENTITIES,
   XML_ESCAPES,
@@ -348,9 +349,17 @@ function evaluateXPath(tree: Tree, selector: string, scope?: Item) {
   let nodes;
   try {
     const context = scope ? doc.documentElement : doc;
+    // Ranges can generate sequences unrelated to the size of the view tree.
+    // Check the parsed operator so a literal like "1 to 3" remains searchable.
+    if (selector.includes('to') && parseSelector(selector).getElementsByTagNameNS('*', 'rangeSequenceExpr').length) {
+      throw new errors.InvalidSelectorError('XPath range expressions are unsupported');
+    }
     // Evaluate directly so XPath 2 functions never pay for a failed XPath 1 pass.
     nodes = fontoxpath.evaluateXPathToNodes(selector, context, facade);
   } catch (err) {
+    if (err instanceof errors.InvalidSelectorError) {
+      throw err;
+    }
     const cause = err as Error;
     throw new errors.InvalidSelectorError(cause.message, cause);
   }
@@ -358,6 +367,11 @@ function evaluateXPath(tree: Tree, selector: string, scope?: Item) {
     throw new errors.InvalidSelectorError('Expected view elements');
   }
   return nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
+}
+
+function parseSelector(selector: string) {
+  const doc = new DOMImplementation().createDocument(null, 'query', null);
+  return fontoxpath.parseScript<Element>(selector, {}, doc as unknown as Document);
 }
 
 function canReuseXPath(selector: string) {
@@ -368,8 +382,7 @@ function canReuseXPath(selector: string) {
     return true;
   }
   try {
-    const doc = new DOMImplementation().createDocument(null, 'query', null);
-    const ast = fontoxpath.parseScript<Element>(selector, {}, doc as unknown as Document);
+    const ast = parseSelector(selector);
     const functions = ast.getElementsByTagNameNS('*', 'functionName');
     return Array.from(functions).every(
       (fn) =>
@@ -383,6 +396,9 @@ function canReuseXPath(selector: string) {
 }
 
 function locateByXPath(tree: Tree, selector: string, context?: Item) {
+  if (selector.length > MAX_XPATH_LENGTH) {
+    throw new errors.InvalidSelectorError('XPath exceeds ' + MAX_XPATH_LENGTH + ' UTF-16 code units');
+  }
   if (context) {
     return evaluateXPath(tree, selector, context);
   }

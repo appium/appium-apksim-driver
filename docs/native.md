@@ -153,6 +153,10 @@ expressions. Scoped searches and time-dependent queries are evaluated
 again. Native ID and class lookups do not require a DOM. Exact attribute XPath can also skip the DOM. Other native
 expressions use `fontoxpath`, including `matches()` with two arguments and
 `ends-with()`. Class names and supported functions can differ from UiAutomator2.
+Native XPath rejects integer ranges (the `to` operator) and selectors longer
+than 16,384 UTF-16 code units. Evaluation is synchronous and has no general
+execution deadline. Only accept selectors from trusted clients.
+
 See the [XPath comparison](comparisons.md).
 
 The driver clips child rectangles to visible parent bounds, filters empty

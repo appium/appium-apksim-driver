@@ -28,6 +28,7 @@ export const PNG_END = Buffer.from('0000000049454e44ae426082', 'hex');
 
 // Skip pngjs's per-row filter search. Use zlib's default strategy for UI color runs.
 export const CROP_PNG_OPTIONS = {filterType: 0, deflateStrategy: 0, deflateLevel: 6} as const;
+export const MAX_XPATH_LENGTH = 16384;
 export const MAX_RESPONSE_BYTES = 32 * util.MiB;
 
 export const SOCKET_IDLE_MS = 10;
