@@ -42,9 +42,15 @@ public final class ApkSimWebView {
                             ? Long.parseLong(line.substring(2, end)) : 30000;
                     String script = line;
                     ArrayBlockingQueue<String> reply = new ArrayBlockingQueue<>(1);
-                    view.post(() -> view.evaluateJavascript(script, value -> reply.offer(value == null ? "null" : value)));
+                    Runnable evaluate = () -> view.evaluateJavascript(script,
+                            value -> reply.offer(value == null ? "null" : value));
+                    view.post(evaluate);
                     // Each evaluation owns its queue. Ignore late callbacks after timeout.
                     String result = reply.poll(timeout, TimeUnit.MILLISECONDS);
+                    if (result == null) {
+                        // A busy UI thread may still have the command queued. Avoid a late click.
+                        view.removeCallbacks(evaluate);
+                    }
                     output.println(result == null ? "{\"timeout\":true}" : result);
                     if (output.checkError()) return;
                 }

@@ -29,7 +29,11 @@ test(
       assert.equal(bridge.connected, false);
 
       const helper = connect(path);
-      helper.write(token + '\n');
+      // A token can span multiple socket reads.
+      helper.write(token.slice(0, 8));
+      await wait(10);
+      assert.equal(bridge.connected, false);
+      helper.write(token.slice(8) + '\n');
       while (!bridge.connected) {
         await wait(10, undefined, {signal: t.signal});
       }
