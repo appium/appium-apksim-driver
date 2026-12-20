@@ -128,7 +128,7 @@ export class ApkSimDriver extends DeviceDriver {
     }
 
     if (apksimWebView || apksimWebViewRunner) {
-      this.bridge = await openBridge();
+      this.bridge = await openBridge((message) => this.log.warn(message));
     }
     const runnerReady = apksimWebViewRunner ? () => !!this.bridge?.connected : undefined;
     this.process = await launch(this.opts as LaunchOptions, this.bridge?.env, runnerReady);
@@ -197,8 +197,18 @@ export class ApkSimDriver extends DeviceDriver {
     return tree;
   }
 
+  private get webBridge() {
+    if (this.context === NATIVE_CONTEXT) {
+      throw new errors.NotImplementedError();
+    }
+    if (!this.bridge) {
+      throw new errors.NoSuchContextError();
+    }
+    return this.bridge;
+  }
+
   async webElement(command: keyof typeof webCommands, id: string, arg?: unknown) {
-    return this.execute(webCommands[command], [{[ELEMENT_KEY]: id}, arg]);
+    return this.webBridge.run(webCommands[command], [{[ELEMENT_KEY]: id}, arg]);
   }
 
   async getName(id: string) {
@@ -238,26 +248,25 @@ export class ApkSimDriver extends DeviceDriver {
 
   async execute(script: string | ((...args: never[]) => unknown), args: unknown[] = []) {
     if (typeof script !== 'string' || !script.startsWith('mobile:')) {
-      if (this.context !== NATIVE_CONTEXT) {
-        return this.bridge!.run(script, args);
-      }
-      throw new errors.NotImplementedError();
+      // Only Execute Script uses the session timeout. Internal DOM commands
+      // use the bridge default even when the client sets script to zero.
+      return this.webBridge.run(script, args, this.scriptTimeoutMs);
     }
     // appium_lib_core omits the space after the prefix.
     return this.executeMethod('mobile: ' + script.slice('mobile:'.length).trim(), args);
   }
 
   async title() {
-    return this.execute('return document.title');
+    return this.webBridge.run('return document.title');
   }
 
   async getUrl() {
-    return this.execute('return location.href');
+    return this.webBridge.run('return location.href');
   }
 
   override async getPageSource() {
     if (this.context !== NATIVE_CONTEXT) {
-      return this.execute('return document.documentElement.outerHTML');
+      return this.webBridge.run('return document.documentElement.outerHTML');
     }
     const tree = await this.tree();
     return (tree.xml ??= serialize(tree.root));
@@ -297,7 +306,7 @@ export class ApkSimDriver extends DeviceDriver {
         const tree = await this.tree();
         nodes = locate(tree, strategy, selector, context ? this.resolve(tree, context) : undefined);
       } else {
-        nodes = await findWeb(this.bridge!, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);
+        nodes = await findWeb(this.webBridge, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);
       }
       const remaining = deadline - performance.now();
       if (nodes.length || !(remaining > 0)) {
@@ -356,7 +365,7 @@ export class ApkSimDriver extends DeviceDriver {
 
   async active(): Promise<ElementRef> {
     if (this.context !== NATIVE_CONTEXT) {
-      return this.execute('return document.activeElement');
+      return this.webBridge.run('return document.activeElement');
     }
     const tree = await this.tree();
     return this.reference(
@@ -371,7 +380,7 @@ export class ApkSimDriver extends DeviceDriver {
 
   async back() {
     if (this.context !== NATIVE_CONTEXT) {
-      return this.execute('history.back()');
+      return this.webBridge.run('history.back()');
     }
     await this.command('back');
   }
