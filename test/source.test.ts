@@ -348,6 +348,9 @@ test('limits XPath on the document and on scoped subtrees without rejecting lite
     ]) {
       assert.throws(() => locate(tree, 'xpath', query, scope), {name: 'InvalidSelectorError'});
     }
-    assert.equal(locate(tree, 'xpath', './/*[contains(@text,"1 to 3")]', scope).length, 1);
+    assert.equal(scope ? tree.scopedDocument : tree.root.document, undefined);
+    const literal = './/*[contains(@text,"1 to 3")]';
+    assert.equal(locate(tree, 'xpath', literal.padEnd(16384), scope).length, 1);
+    assert.throws(() => locate(tree, 'xpath', literal.padEnd(16385), scope), {name: 'InvalidSelectorError'});
   }
 });

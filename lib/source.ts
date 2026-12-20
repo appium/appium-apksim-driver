@@ -345,17 +345,20 @@ function xpathDocument(tree: Tree, context?: Item) {
 }
 
 function evaluateXPath(tree: Tree, selector: string, scope?: Item) {
-  const {doc, records} = xpathDocument(tree, scope);
-  let nodes;
   try {
-    const context = scope ? doc.documentElement : doc;
     // Ranges can generate sequences unrelated to the size of the view tree.
     // Check the parsed operator so a literal like "1 to 3" remains searchable.
     if (selector.includes('to') && parseSelector(selector).getElementsByTagNameNS('*', 'rangeSequenceExpr').length) {
       throw new errors.InvalidSelectorError('XPath range expressions are unsupported');
     }
     // Evaluate directly so XPath 2 functions never pay for a failed XPath 1 pass.
-    nodes = fontoxpath.evaluateXPathToNodes(selector, context, facade);
+    const {doc, records} = xpathDocument(tree, scope);
+    const context = scope ? doc.documentElement : doc;
+    const nodes = fontoxpath.evaluateXPathToNodes(selector, context, facade);
+    if (nodes.some((n) => n.nodeType !== 1)) {
+      throw new errors.InvalidSelectorError('Expected view elements');
+    }
+    return nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
   } catch (err) {
     if (err instanceof errors.InvalidSelectorError) {
       throw err;
@@ -363,10 +366,6 @@ function evaluateXPath(tree: Tree, selector: string, scope?: Item) {
     const cause = err as Error;
     throw new errors.InvalidSelectorError(cause.message, cause);
   }
-  if (nodes.some((n) => n.nodeType !== 1)) {
-    throw new errors.InvalidSelectorError('Expected view elements');
-  }
-  return nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
 }
 
 function parseSelector(selector: string) {
