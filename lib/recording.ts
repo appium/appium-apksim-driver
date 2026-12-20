@@ -235,6 +235,8 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
 export class ScreenRecorder {
   private active?: {dir: string; path: string; stop: () => Promise<void>};
 
+  constructor(private readonly startEncoder: typeof begin = begin) {}
+
   async start(source: Source, options: RecordingOptions = {}) {
     const config = recordingOptions(options);
     // Check the new request before consuming a clip from a terminated app.
@@ -245,13 +247,22 @@ export class ScreenRecorder {
     if (window && process.platform === 'darwin' && options.bitRate != null) {
       throw new errors.UnsupportedOperationError('ScreenCaptureKit controls its own bit rate');
     }
-    const previous = await this.stop(options, options.forceRestart);
+    // Keep the finalized file available to stopRecordingScreen if startup fails.
+    if (options.forceRestart) {
+      await this.stop({}, true);
+    } else {
+      await this.finish();
+    }
     const dir = await mkdtemp(join(tmpdir(), 'apksim-video-'));
     const path = join(dir, 'screen.mp4');
+    let stop;
     try {
-      this.active = {dir, path, stop: await begin(source, path, config)};
+      stop = await this.startEncoder(source, path, config);
+      const previous = await this.stop(options);
+      this.active = {dir, path, stop};
       return previous;
     } catch (err) {
+      await stop?.().catch(() => {});
       await fs.rimraf(dir);
       throw err;
     }
@@ -267,12 +278,15 @@ export class ScreenRecorder {
     if (!recording) {
       return '';
     }
-    this.active = undefined;
-    try {
+    let clip = '';
+    if (discard) {
+      await recording.stop().catch(() => {});
+    } else {
       await recording.stop();
-      return discard ? '' : await result(recording.path, options);
-    } finally {
-      await fs.rimraf(recording.dir);
+      clip = await result(recording.path, options);
     }
+    this.active = undefined;
+    await fs.rimraf(recording.dir);
+    return clip;
   }
 }

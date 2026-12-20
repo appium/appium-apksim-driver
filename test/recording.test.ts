@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {writeFile} from 'node:fs/promises';
 import {test} from 'node:test';
 
 import {errors} from 'appium/driver.js';
@@ -104,4 +105,36 @@ test('a failed encoder does not block managed app termination or activation', as
   assert.equal(running, false);
   await driver.activateApp('demo');
   assert.equal(running, true);
+});
+
+const headless = {command: async () => Buffer.alloc(0)};
+test('a failed replacement leaves the previous clip retrievable', async () => {
+  let starts = 0;
+  const recorder = new ScreenRecorder(async (_, path) => {
+    if (starts++) {
+      throw new errors.UnknownError('startup failed');
+    }
+    await writeFile(path, 'previous');
+    return async () => {};
+  });
+  await recorder.start(headless);
+  await assert.rejects(recorder.start(headless), /startup failed/);
+  assert.equal(await recorder.stop(), Buffer.from('previous').toString('base64'));
+  assert.equal(await recorder.stop(), '');
+});
+
+test('forceRestart discards the failed encoder on the first attempt', async () => {
+  let starts = 0;
+  const recorder = new ScreenRecorder(async () => {
+    if (starts++ === 0) {
+      return async () => {
+        throw new errors.UnknownError('encoder failed');
+      };
+    }
+    return async () => {};
+  });
+  await recorder.start(headless);
+  assert.equal(await recorder.start(headless, {forceRestart: true}), '');
+  await recorder.stop({}, true);
+  assert.equal(starts, 2);
 });

@@ -281,7 +281,8 @@ See [recording from Ruby](native.md#screen-recording) for client commands and op
 and `mobile: stopRecordingScreen` through W3C Execute Script. Pass options
 directly in the first argument, without an `options` wrapper. It keeps one temporary MP4 per session. Stopping returns Base64
 or uploads to `remotePath` through Appium support (default PUT). Starting
-again returns the previous recording unless `forceRestart` discards it.
+again returns the previous recording unless `forceRestart` discards it. If a normal restart fails,
+retrieve the previous clip with `mobile: stopRecordingScreen`.
 Reaching the time limit or calling `terminateApp` finalizes the file for
 the next stop. If the encoder fails, the driver logs a warning and continues
 the app lifecycle operation. The next recording stop reports the error.
