@@ -3,7 +3,21 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "description": "Appium driver for running Android CLI apksim instances",
-  "repository": "github:KazuCocoa/appium-apksim-driver",
+  "keywords": [
+    "android",
+    "apksim",
+    "appium",
+    "automated testing"
+  ],
+  "author": "Appium Contributors",
+  "homepage": "https://github.com/appium/appium-apksim-driver#readme",
+  "bugs": {
+    "url": "https://github.com/appium/appium-apksim-driver/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/appium/appium-apksim-driver.git"
+  },
   "files": [
     "build/lib",
     "macos/record.swift",

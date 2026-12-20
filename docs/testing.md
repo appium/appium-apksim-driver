@@ -139,7 +139,8 @@ commands are supported.
 
 ## Test environments
 
-[GitHub Actions](../.github/workflows/test.yml) builds the test APKs once on
+The [Android compatibility workflow](../.github/workflows/test.yml) runs on pull requests,
+pushes to `main` and manual dispatch. It builds the test APKs once on
 Ubuntu and shares them across the four Android jobs. Each job runs the
 Ruby Compose, WebView and recording examples. The Compose and WebView
 tests change only capabilities. The recording example selects the driver's
