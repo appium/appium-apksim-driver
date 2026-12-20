@@ -71,7 +71,15 @@ const pinchParams = {
   optional: ['elementId', 'left', 'top', 'width', 'height', 'speed'],
 } as const;
 
+const appParams = {required: ['appId']} as const;
+
 export const EXECUTE_METHOD_MAP = {
+  'mobile: activateApp': {command: 'activateApp', params: appParams},
+  'mobile: terminateApp': {command: 'terminateApp', params: {...appParams, optional: ['timeout']}},
+  'mobile: queryAppState': {command: 'queryAppState', params: appParams},
+  'mobile: isAppInstalled': {command: 'isAppInstalled', params: appParams},
+  'mobile: hideKeyboard': {command: 'hideKeyboard'},
+  'mobile: isKeyboardShown': {command: 'isKeyboardShown'},
   'mobile: pinchOpenGesture': {command: 'mobilePinchOpenGesture', params: pinchParams},
   'mobile: pinchCloseGesture': {command: 'mobilePinchCloseGesture', params: pinchParams},
   'mobile: startRecordingScreen': {

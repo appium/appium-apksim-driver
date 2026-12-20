@@ -68,7 +68,7 @@ For shared tests, set `appium:settings[disableIdLocatorAutocompletion]` to
 - Page source, full and element screenshots, text, attributes, displayed/enabled/selected states, element and window rectangles, and center tap.
 - Root and child element lookup by id, accessibility id, class name or XPath. Compose test
   tags work as IDs when the parent enables `testTagsAsResourceId`. Use relative XPath such as `.//android.widget.TextView` inside an element. Both single and multiple element lookup honor the WebDriver implicit timeout.
-- WebDriver send keys and clear for enabled EditText nodes, including Compose
+- WebDriver send keys and clear for enabled EditText, AppCompatEditText, TextInputEditText and AutoCompleteTextView nodes, including Compose
   BasicTextField. The driver focuses the field, checks its IME connection and sends
   a JSON-quoted string. Clear uses the reported text length around the cursor.
   Masked editors and active selections may behave differently.
@@ -86,8 +86,14 @@ Wait for the layout to settle and locate the element again.
 
 Page source and locators use the focused window by default. Set
 `enableMultiWindows` to `true` via Appium settings to include background
-windows. Back, active element and element name are supported. The
-`mobile: getCurrentPackage` and `mobile: getCurrentActivity` commands infer
+windows. Back, active element and element name are supported.
+
+Use `mobile: activateApp`, `mobile: terminateApp`, `mobile: queryAppState` and
+`mobile: isAppInstalled` with `appId`. Termination waits for the managed process to
+exit and ignores the optional UA2 timeout. `mobile: hideKeyboard` and
+`mobile: isKeyboardShown` take no arguments.
+
+The `mobile: getCurrentPackage` and `mobile: getCurrentActivity` commands infer
 the component from the window title when available. Activities in the current
 package use a leading dot, such as `.activities.MainActivity`. Other activities
 keep their full class name.
@@ -110,7 +116,9 @@ retrieval timestamps. Repeated reads compare overlapping log buffers.
   needed, and release. While pressed, `origin: "pointer"` adds offsets to the
   previous position. Move and pause durations are limited to 0–5000 ms each.
   The driver does not retain pointer coordinates across gestures.
-- Keyboard actions accept one source with complete keyDown/keyUp pairs.
+- Keyboard actions accept one source, including pauses and grouped keyDowns
+  followed by matching keyUps. Native element send keys also translates the
+  special keys below. WebView fields accept literal text only.
   Printable characters use the simulator's text input. Special keys include
   Backspace, Tab, Enter, Escape, Space, arrows and Delete. Modifier chords
   and holding keys between commands are unsupported.

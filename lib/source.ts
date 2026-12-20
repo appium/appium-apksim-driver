@@ -82,8 +82,13 @@ function clipped(bounds?: number[], parent?: number[]) {
 
 // Custom RecyclerView subclasses also recycle rows. Never identify a
 // different row by the same path and resource ID after a scroll.
+/** ApkSim reports the concrete widget class, including AppCompat and Material editors. */
+export function isEditor(cls: string) {
+  return cls.endsWith('EditText') || cls.endsWith('AutoCompleteTextView');
+}
+
 function isList(cls: string) {
-  return cls.endsWith('ListView') || cls.endsWith('RecyclerView');
+  return cls.endsWith('ListView') || cls.endsWith('RecyclerView') || cls.endsWith('GridView');
 }
 
 // The simulator omits scrollable for some Compose containers. Only infer it
@@ -226,7 +231,7 @@ function attributes(item: Root | Item): Record<string, unknown> {
     enabled: view.enabled ?? false,
     focusable: view.focusable ?? Boolean(view.virtual && view.clickable),
     focused: view.focused ?? false,
-    'long-clickable': view.longClickable ?? (cls === 'android.widget.EditText' && !!view.enabled),
+    'long-clickable': view.longClickable ?? (isEditor(cls) && !!view.enabled),
     password: view.password ?? false,
     scrollable: isScrollable(view),
     selected: view.selected ?? false,

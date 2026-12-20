@@ -404,3 +404,24 @@ test('phone-bars uses the packaged system bar profile', () => {
   const {profile} = appOptions({apksimInstance: 'demo', appPackage: 'dev.test', apksimProfile: 'phone-bars'});
   assert.equal(JSON.parse(readFileSync(profile!, 'utf8')).systemBars, true);
 });
+
+for (const command of ['activateApp', 'terminateApp', 'queryAppState', 'isAppInstalled'] as const) {
+  test('mobile: ' + command + ' forwards appId', async () => {
+    const {driver} = simulator();
+    let received;
+    Object.assign(driver, {
+      [command]: (appId: string) => {
+        received = appId;
+      },
+    });
+    await assert.rejects(driver.execute('mobile: ' + command, [{}]));
+    await driver.execute('mobile: ' + command, [{appId: 'dev.test'}]);
+    assert.equal(received, 'dev.test');
+  });
+}
+test('mobile keyboard commands use the current IME', async () => {
+  const {driver, commands} = simulator();
+  assert.equal(await driver.execute('mobile: isKeyboardShown'), false);
+  await driver.execute('mobile: hideKeyboard');
+  assert.deepEqual(commands, ['input ime', 'input ime']);
+});

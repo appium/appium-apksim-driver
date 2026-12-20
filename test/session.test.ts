@@ -101,7 +101,7 @@ test('uses focused window for source, active element and lookup until settings c
   await assert.rejects(driver.getText(id), {name: 'StaleElementReferenceError'});
 });
 
-for (const cls of ['android.widget.ListView', 'androidx.recyclerview.widget.RecyclerView']) {
+for (const cls of ['android.widget.ListView', 'android.widget.GridView', 'androidx.recyclerview.widget.RecyclerView']) {
   test('rejects recycled ' + cls + ' row at the same path', async () => {
     const driver = new ApkSimDriver();
     const row = {class: 'android.widget.TextView', text: 'first'};
