@@ -27,7 +27,9 @@ export async function calendar(cmd, row) {
   row.first = await label(dates[0]);
   row.last = await label(dates.at(-1));
   const cases = Object.entries(queries);
-  for (let i = 0; i < row.index % cases.length; i++) cases.push(cases.shift());
+  for (let i = 0; i < row.index % cases.length; i++) {
+    cases.push(cases.shift());
+  }
   for (const [name, query] of cases) {
     await measureLookups(
       row,
@@ -57,7 +59,9 @@ export async function calendar(cmd, row) {
     try {
       row.functions[query] = (await find(query)).length;
     } catch (err) {
-      if (err.code !== 'invalid selector') throw err;
+      if (err.code !== 'invalid selector') {
+        throw err;
+      }
       row.functions[query] = 'invalid selector';
     }
   }

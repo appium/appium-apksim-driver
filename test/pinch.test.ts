@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {snapshot} from '../lib/source.js';
-import {ApkSimDriver, type Source} from '../lib/driver.js';
 import {ELEMENT_KEY} from '../lib/constants.js';
+import {ApkSimDriver, type Source} from '../lib/driver.js';
+import {snapshot} from '../lib/source.js';
 
 function fixture() {
   const driver = new ApkSimDriver();
   const sent: string[] = [];
   driver.command = async (line) => {
-    if (line === 'display') return Buffer.from('{"width":1080,"height":2400,"densityDpi":320}');
+    if (line === 'display') {
+      return Buffer.from('{"width":1080,"height":2400,"densityDpi":320}');
+    }
     sent.push(line);
     return Buffer.alloc(0);
   };

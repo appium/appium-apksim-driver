@@ -90,7 +90,7 @@ Intersecting with the parent matched both drivers at
 `[42,1502][1038,1649]`. Flat output loses that relationship. Never infer
 a fixed pixel correction from this example.
 
-Run from the repository root after `npm ci`. Supply the unformatted
+Run from the repository root after `npm install`. Supply the unformatted
 WebDriver source string or CLI JSON files from a trusted test fixture.
 
 ```sh

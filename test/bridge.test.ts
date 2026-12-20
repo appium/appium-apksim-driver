@@ -25,7 +25,9 @@ test(
 
       const helper = connect(path);
       helper.write(token + '\n');
-      while (!bridge.connected) await wait(10, undefined, {signal: t.signal});
+      while (!bridge.connected) {
+        await wait(10, undefined, {signal: t.signal});
+      }
       for (const reply of ['{', 'null', 'true', '[]']) {
         helper.once('data', () => helper.write(reply + '\n'));
         await assert.rejects(bridge.run('return 1'), {name: 'JavaScriptError'});
@@ -35,6 +37,8 @@ test(
     } finally {
       bridge.close();
     }
-    if (process.platform === 'darwin') assert.equal(existsSync(name), false);
+    if (process.platform === 'darwin') {
+      assert.equal(existsSync(name), false);
+    }
   },
 );

@@ -11,20 +11,14 @@ import {setTimeout as wait} from 'node:timers/promises';
 
 import {BaseDriver, errors} from 'appium/driver.js';
 
-import {
-  APP_STATE,
-  CAPABILITY_CONSTRAINTS,
-  LOGCAT_LINES,
-  MAX_WINDOW_DIMENSION,
-  NATIVE_CONTEXT,
-} from './constants.js';
+import {APP_STATE, CAPABILITY_CONSTRAINTS, LOGCAT_LINES, MAX_WINDOW_DIMENSION, NATIVE_CONTEXT} from './constants.js';
+import type {launch} from './launch.js';
 import {ScreenRecorder} from './recording.js';
 import type {ControlSocket} from './socket.js';
 import {focusedWindow, type Item, type Tree} from './source.js';
-import type {launch} from './launch.js';
 
 export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAINTS> {
-  desiredCapConstraints = CAPABILITY_CONSTRAINTS;
+  override desiredCapConstraints = CAPABILITY_CONSTRAINTS;
   protected readonly recorder = new ScreenRecorder();
   protected control?: ControlSocket;
   process?: Awaited<ReturnType<typeof launch>>;
@@ -60,13 +54,17 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
       await this.command(night ? 'night yes' : 'night no');
       await this.waitForWindow();
     }
-    if (pose) await this.command('sensor pose ' + pose);
+    if (pose) {
+      await this.command('sensor pose ' + pose);
+    }
   }
 
   async waitForWindow() {
     for (let i = 0; i < 100; i++) {
       const dump = JSON.parse((await this.command('dump-views')).toString());
-      if (focusedWindow(dump)?.root) return;
+      if (focusedWindow(dump)?.root) {
+        return;
+      }
       await wait(50);
     }
     throw new errors.UnknownError('No focused window after configuration change');
@@ -88,14 +86,18 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
 
   async setOrientation(value: string) {
     const target = String(value).toUpperCase();
-    if (!['PORTRAIT', 'LANDSCAPE'].includes(target))
+    if (!['PORTRAIT', 'LANDSCAPE'].includes(target)) {
       throw new errors.InvalidArgumentError('Invalid orientation');
+    }
     const {rotation, orientation} = await this.readDisplay();
-    if (orientation === target) return;
+    if (orientation === target) {
+      return;
+    }
     await this.command(rotation % 180 ? 'rotate 0' : 'rotate 90');
     await this.waitForWindow();
-    if ((await this.getOrientation()) !== target)
+    if ((await this.getOrientation()) !== target) {
       throw new errors.UnsupportedOperationError('Cannot rotate this profile');
+    }
   }
 
   async setWindowRect(x: number, y: number, width: number, height: number) {
@@ -116,10 +118,14 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
   }
 
   async hideKeyboard() {
-    if (!(await this.isKeyboardShown())) return;
+    if (!(await this.isKeyboardShown())) {
+      return;
+    }
     await this.command('input key ESCAPE');
     for (let i = 0; i < 10; i++) {
-      if (!(await this.isKeyboardShown())) return;
+      if (!(await this.isKeyboardShown())) {
+        return;
+      }
       await wait(50);
     }
     throw new errors.UnsupportedOperationError('The host IME still requests visibility after ESCAPE');
@@ -127,12 +133,16 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
 
   protected async tap({view, bounds}: Item) {
     const [l, t, r, b] = bounds ?? [];
-    if (!view.enabled || !(r > l && b > t)) throw new errors.ElementNotInteractableError();
+    if (!view.enabled || !(r > l && b > t)) {
+      throw new errors.ElementNotInteractableError();
+    }
     await this.command('input tap ' + Math.floor((l + r) / 2) + ' ' + Math.floor((t + b) / 2));
   }
 
   async alert() {
-    if (this.context !== NATIVE_CONTEXT) throw new errors.UnsupportedOperationError();
+    if (this.context !== NATIVE_CONTEXT) {
+      throw new errors.UnsupportedOperationError();
+    }
     const tree = await this.tree();
     const controls = new Map(
       tree.all.filter((item) => item.path.startsWith(tree.activePath + '.')).map((item) => [item.id, item]),
@@ -141,7 +151,9 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     const message = controls.get('android:id/message');
     const positive = controls.get('android:id/button1');
     const negative = controls.get('android:id/button2');
-    if (!positive && !negative && !title) throw new errors.NoAlertOpenError();
+    if (!positive && !negative && !title) {
+      throw new errors.NoAlertOpenError();
+    }
     return {
       positive,
       negative,
@@ -158,22 +170,29 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
 
   async postAcceptAlert() {
     const {positive} = await this.alert();
-    if (!positive) throw new errors.UnsupportedOperationError('No positive button');
+    if (!positive) {
+      throw new errors.UnsupportedOperationError('No positive button');
+    }
     await this.tap(positive);
   }
 
   async postDismissAlert() {
     const {negative} = await this.alert();
-    if (negative) await this.tap(negative);
-    else await this.back();
+    if (negative) {
+      await this.tap(negative);
+    } else {
+      await this.back();
+    }
   }
 
-  async getLogTypes() {
+  override async getLogTypes() {
     return ['logcat'];
   }
 
-  async getLog(type: string) {
-    if (type !== 'logcat') throw new errors.InvalidArgumentError('Only logcat is supported');
+  override async getLog(type: string) {
+    if (type !== 'logcat') {
+      throw new errors.InvalidArgumentError('Only logcat is supported');
+    }
     const lines = (await this.command(`logcat -t ${LOGCAT_LINES}`)).toString().split(/\r?\n/).filter(Boolean);
     const previous = this.lastLogLines ?? [];
     this.lastLogLines = lines;
@@ -181,7 +200,9 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     let overlap = Math.min(previous.length, lines.length);
     while (overlap > 0) {
       const start = previous.length - overlap;
-      if (previous[start] === lines[0] && previous.slice(start).every((line, i) => line === lines[i])) break;
+      if (previous[start] === lines[0] && previous.slice(start).every((line, i) => line === lines[i])) {
+        break;
+      }
       overlap--;
     }
     const timestamp = Date.now();
@@ -189,15 +210,21 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
   }
 
   async isAppInstalled(appId: string) {
-    if (!this.process) throw new errors.UnsupportedOperationError('A managed session is required');
+    if (!this.process) {
+      throw new errors.UnsupportedOperationError('A managed session is required');
+    }
     return this.process.isInstalled(appId);
   }
 
   async queryAppState(appId: string) {
-    if (this.opts.apksimWebViewRunner) throw new errors.UnsupportedOperationError();
+    if (this.opts.apksimWebViewRunner) {
+      throw new errors.UnsupportedOperationError();
+    }
     this.packageName ||= await this.getCurrentPackage();
     if (appId !== this.packageName) {
-      if (this.process && !(await this.isAppInstalled(appId))) return APP_STATE.NOT_INSTALLED;
+      if (this.process && !(await this.isAppInstalled(appId))) {
+        return APP_STATE.NOT_INSTALLED;
+      }
       throw new errors.UnsupportedOperationError('Only the session package is supported');
     }
     try {
@@ -205,19 +232,28 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
       return response.toString().trim() === 'pong' ? APP_STATE.FOREGROUND : APP_STATE.NOT_RUNNING;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
-      if (!code || !['ENOENT', 'ECONNREFUSED', 'ECONNRESET'].includes(code)) throw err;
-      if (this.process && !(await this.isAppInstalled(appId))) return APP_STATE.NOT_INSTALLED;
+      if (!code || !['ENOENT', 'ECONNREFUSED', 'ECONNRESET'].includes(code)) {
+        throw err;
+      }
+      if (this.process && !(await this.isAppInstalled(appId))) {
+        return APP_STATE.NOT_INSTALLED;
+      }
       return APP_STATE.NOT_RUNNING;
     }
   }
 
   async changeApp(appId: string, activate: boolean) {
-    if (!this.process) throw new errors.UnsupportedOperationError('A managed session is required');
+    if (!this.process) {
+      throw new errors.UnsupportedOperationError('A managed session is required');
+    }
     const state = await this.queryAppState(appId);
-    if (state === APP_STATE.NOT_INSTALLED)
+    if (state === APP_STATE.NOT_INSTALLED) {
       throw new errors.InvalidArgumentError('Package is not installed: ' + appId);
+    }
     const running = state === APP_STATE.FOREGROUND;
-    if (activate === running) return false;
+    if (activate === running) {
+      return false;
+    }
     // A failed encoder must not block app recovery. stopRecordingScreen still reports the error.
     await this.recorder.finish().catch((err) => this.log.warn(String(err)));
     this.closeControl();

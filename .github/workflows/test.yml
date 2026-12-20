@@ -25,8 +25,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+      - run: npm install
       - run: npm test
       - name: Register the local driver with Appium 4
         env:
@@ -120,9 +119,14 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-          cache: npm
       # Both benchmarks import the driver's W3C constants. UA2 runs its own pinned server.
-      - run: npm ci
+      - run: npm install
+      - name: Check style and architecture
+        if: matrix.driver == 'ApkSim' && runner.os == 'Linux'
+        run: |
+          npm run lint
+          npm run format:check
+          npm run arch:check
       - name: Build and test the driver
         if: matrix.driver == 'ApkSim'
         run: npm test
@@ -183,8 +187,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
+      - run: npm install --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
           pattern: source-*

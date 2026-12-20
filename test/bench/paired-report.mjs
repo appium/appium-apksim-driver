@@ -6,11 +6,12 @@ const rows = readFileSync(process.argv[2], 'utf8')
   .split('\n')
   .map((line) => JSON.parse(line));
 const groups = ['before', 'after'].map((name) => rows.filter((r) => r.backend === name && r.index > 0));
-for (const group of groups)
+for (const group of groups) {
   assert.deepEqual(
     group.map((row) => row.index),
     Array.from({length: 12}, (_, i) => i + 1),
   );
+}
 
 function median(values) {
   assert(values.every((n) => Number.isFinite(n) && n > 0));

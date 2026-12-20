@@ -29,13 +29,21 @@ async function fixture(t: TestContext, idleMs = 5000, maxAgeMs = 10000) {
           setImmediate(() => peer.write(Buffer.from([51, 10, 10, 0, 255])));
         } else if (line === 'drop' || (line === 'dump-views' && peers.length === 1)) {
           peer.end();
-        } else if (line === 'invalid') peer.write('OK 1\nabc');
-        else if (line === 'truncated') peer.end('OK 10\nabc');
-        else if (line === 'missing') peer.end('OK 3');
-        else if (line === 'large') peer.write('OK ' + MAX_RESPONSE_BYTES + '\n');
-        else if (line === 'error') peer.write('ERR unavailable\n');
-        else if (line === 'empty') peer.write('OK 0\n');
-        else if (line !== 'silent') peer.write('OK 5\npong\n');
+        } else if (line === 'invalid') {
+          peer.write('OK 1\nabc');
+        } else if (line === 'truncated') {
+          peer.end('OK 10\nabc');
+        } else if (line === 'missing') {
+          peer.end('OK 3');
+        } else if (line === 'large') {
+          peer.write('OK ' + MAX_RESPONSE_BYTES + '\n');
+        } else if (line === 'error') {
+          peer.write('ERR unavailable\n');
+        } else if (line === 'empty') {
+          peer.write('OK 0\n');
+        } else if (line !== 'silent') {
+          peer.write('OK 5\npong\n');
+        }
       }
     });
   });
@@ -44,7 +52,9 @@ async function fixture(t: TestContext, idleMs = 5000, maxAgeMs = 10000) {
   const client = new ControlSocket(path, idleMs, maxAgeMs);
   t.after(() => {
     client.close();
-    for (const peer of peers) peer.destroy();
+    for (const peer of peers) {
+      peer.destroy();
+    }
     server.close();
   });
   return {client, peers, commands};
@@ -115,8 +125,11 @@ test('reopens after the server closes an idle connection before an input command
   const {client, peers, commands} = await fixture(t);
   await client.request('ping');
   // Windows named pipes do not support a half-close.
-  if (process.platform === 'win32') peers[0].destroy();
-  else peers[0].end();
+  if (process.platform === 'win32') {
+    peers[0].destroy();
+  } else {
+    peers[0].end();
+  }
   await wait(40);
   await client.request('input tap 1 2');
   assert.deepEqual(commands, ['ping', 'input tap 1 2']);

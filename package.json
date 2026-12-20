@@ -1,7 +1,6 @@
 {
-  "name": "appium-apksim-driver",
+  "name": "@appium/apksim-driver",
   "version": "0.1.0",
-  "license": "Apache-2.0",
   "description": "Appium driver for running Android CLI apksim instances",
   "keywords": [
     "android",
@@ -9,11 +8,12 @@
     "appium",
     "automated testing"
   ],
-  "author": "Appium Contributors",
   "homepage": "https://github.com/appium/appium-apksim-driver#readme",
   "bugs": {
     "url": "https://github.com/appium/appium-apksim-driver/issues"
   },
+  "license": "Apache-2.0",
+  "author": "Appium Contributors",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/appium/appium-apksim-driver.git"
@@ -28,29 +28,45 @@
   ],
   "type": "module",
   "main": "./build/lib/driver.js",
+  "types": "./build/lib/driver.d.ts",
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test build/test/*.test.js",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "lint": "oxlint -c oxlint.config.mjs lib test",
+    "lint:fix": "oxlint -c oxlint.config.mjs --fix lib test",
+    "format": "oxfmt -c oxfmt.config.mjs lib test",
+    "format:check": "oxfmt -c oxfmt.config.mjs --check lib test",
+    "arch:baseline": "archward . --update-baseline",
+    "arch:check": "archward ."
   },
   "dependencies": {
     "@appium/apksim": "^1.2.0",
-    "@xmldom/xmldom": "0.9.12",
-    "fontoxpath": "3.34.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "fontoxpath": "^3.34.0",
     "pngjs": "^7.0.0"
   },
   "devDependencies": {
+    "@appium/archward": "^1.2.0",
     "@appium/http-server": "^1.0.3",
+    "@appium/oxc-config": "^2.0.2",
+    "@appium/tsconfig": "^2.0.0",
     "@types/node": "^24.0.0",
     "@types/pngjs": "^6.0.5",
-    "appium": "4.1.0",
-    "prettier": "^3.7.0",
-    "typescript": "~5.9.3",
-    "xpath": "0.1.0"
+    "appium": "^4.1.0"
   },
   "peerDependencies": {
     "appium": "^4.1.0"
   },
+  "bundleDependencies": [
+    "@appium/apksim",
+    "@xmldom/xmldom",
+    "fontoxpath",
+    "pngjs"
+  ],
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
@@ -61,6 +77,5 @@
       "Android"
     ],
     "mainClass": "ApkSimDriver"
-  },
-  "types": "./build/lib/driver.d.ts"
+  }
 }

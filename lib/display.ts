@@ -30,7 +30,9 @@ export async function startDisplay() {
     child.stdin!.on('error', () => {});
     child.stdin!.end('add ' + display + ' . ' + cookie + '\n');
     const [code] = await once(child, 'exit');
-    if (code !== 0) throw new errors.UnknownError('Cannot set X11 credentials');
+    if (code !== 0) {
+      throw new errors.UnknownError('Cannot set X11 credentials');
+    }
   };
   let stopServer: (() => Promise<void>) | undefined;
   const stop = async () => {
@@ -52,11 +54,15 @@ export async function startDisplay() {
     const closed = new Promise<void>((resolve) => server.once('close', () => resolve()));
     stopServer = async () => {
       const signal = (name: NodeJS.Signals) => {
-        if (!server.pid || server.exitCode != null || server.signalCode != null) return;
+        if (!server.pid || server.exitCode != null || server.signalCode != null) {
+          return;
+        }
         try {
           process.kill(-server.pid, name);
         } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+          if ((err as NodeJS.ErrnoException).code !== 'ESRCH') {
+            throw err;
+          }
         }
       };
       signal('SIGTERM');
@@ -71,22 +77,29 @@ export async function startDisplay() {
       }),
     ]);
     const number = String(output).trim();
-    if (!/^\d+$/.test(number)) throw new errors.UnknownError('Invalid Xvfb display number');
+    if (!/^\d+$/.test(number)) {
+      throw new errors.UnknownError('Invalid Xvfb display number');
+    }
     const DISPLAY = ':' + number;
-    if (number !== '0') await authorize(DISPLAY);
+    if (number !== '0') {
+      await authorize(DISPLAY);
+    }
     const env = {DISPLAY, XAUTHORITY: auth, SDL_VIDEODRIVER: 'x11'};
     return {
       env,
       async captureArea(windowInfo: string) {
         const id = windowInfo.match(/\bx11=(0x[0-9a-f]+)/i)?.[1];
-        if (!id || server.exitCode != null || server.signalCode != null)
+        if (!id || server.exitCode != null || server.signalCode != null) {
           throw new errors.UnknownError('Missing ApkSim X11 window');
+        }
         const {stdout} = await exec('xwininfo', ['-id', id], {
           env: {...process.env, ...env, LC_ALL: 'C'},
           timeout: RECORDING_STOP_MS,
         });
         const geometry = stdout.match(/-geometry (\d+x\d+)\+(\d+)\+(\d+)/);
-        if (!geometry) throw new errors.UnknownError('Cannot resolve the ApkSim window bounds');
+        if (!geometry) {
+          throw new errors.UnknownError('Cannot resolve the ApkSim window bounds');
+        }
         const [, size, x, y] = geometry;
         return ['-video_size', size, '-i', DISPLAY + '+' + x + ',' + y];
       },

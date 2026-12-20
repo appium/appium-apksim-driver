@@ -12,16 +12,12 @@ import {join} from 'node:path';
 
 import {errors} from 'appium/driver.js';
 
-import {
-  MAX_RESPONSE_BYTES,
-  SOCKET_IDLE_MS,
-  SOCKET_MAX_AGE_MS,
-  SOCKET_TIMEOUT_MS,
-} from './constants.js';
+import {MAX_RESPONSE_BYTES, SOCKET_IDLE_MS, SOCKET_MAX_AGE_MS, SOCKET_TIMEOUT_MS} from './constants.js';
 
 export function socketPath(instance: unknown) {
-  if (typeof instance !== 'string' || !/^[a-zA-Z0-9_][\w.-]*$/.test(instance))
+  if (typeof instance !== 'string' || !/^[a-zA-Z0-9_][\w.-]*$/.test(instance)) {
     throw new errors.InvalidArgumentError('Invalid instance name');
+  }
   return join(homedir(), '.apksim', 'run', instance, 'control.sock');
 }
 
@@ -33,12 +29,17 @@ function open(path: string) {
 type Connection = ReturnType<typeof open>;
 
 function responseSize(header: string) {
-  if (header.startsWith('ERR ')) throw new errors.UnknownError(header.slice(4));
+  if (header.startsWith('ERR ')) {
+    throw new errors.UnknownError(header.slice(4));
+  }
   const length = Number(header.slice(3));
-  if (!Number.isSafeInteger(length) || length < 0 || header !== 'OK ' + length)
+  if (!Number.isSafeInteger(length) || length < 0 || header !== 'OK ' + length) {
     throw new errors.UnknownError('Invalid response length: ' + header);
+  }
   const size = header.length + 1 + length;
-  if (size > MAX_RESPONSE_BYTES) throw new errors.UnknownError('Oversized simulator response');
+  if (size > MAX_RESPONSE_BYTES) {
+    throw new errors.UnknownError('Oversized simulator response');
+  }
   return size;
 }
 
@@ -50,22 +51,32 @@ async function readFrame(connection: Connection): Promise<Buffer> {
   while (true) {
     const {value, done} = await connection.chunks.next();
     if (done) {
-      if (size) throw new errors.UnknownError('Incomplete socket response');
+      if (size) {
+        throw new errors.UnknownError('Incomplete socket response');
+      }
       throw Object.assign(new errors.UnknownError('Socket closed without a reply'), {code: 'ECONNRESET'});
     }
     const chunk: Buffer = value;
     size += chunk.length;
-    if (size > MAX_RESPONSE_BYTES) throw new errors.UnknownError('Oversized simulator response');
+    if (size > MAX_RESPONSE_BYTES) {
+      throw new errors.UnknownError('Oversized simulator response');
+    }
     chunks.push(chunk);
     if (expected === undefined) {
       const end = chunk.indexOf(10);
-      if (end < 0) continue;
+      if (end < 0) {
+        continue;
+      }
       offset = size - chunk.length + end + 1;
       const header = chunks.length === 1 ? chunk : Buffer.concat(chunks, offset);
       expected = responseSize(header.toString('utf8', 0, offset - 1));
     }
-    if (size > expected) throw new errors.UnknownError('Unexpected bytes after socket response');
-    if (size === expected) return (chunks.length === 1 ? chunk : Buffer.concat(chunks, size)).subarray(offset);
+    if (size > expected) {
+      throw new errors.UnknownError('Unexpected bytes after socket response');
+    }
+    if (size === expected) {
+      return (chunks.length === 1 ? chunk : Buffer.concat(chunks, size)).subarray(offset);
+    }
   }
 }
 
@@ -85,8 +96,8 @@ export class ControlSocket {
     // The protocol has no request IDs. Keep exactly one exchange in flight.
     const result = this.tail.then(() => this.send(command, timeout));
     this.tail = result.then(
-      () => {},
-      () => {},
+      () => undefined,
+      () => undefined,
     );
     return result;
   }
@@ -104,8 +115,12 @@ export class ControlSocket {
   };
 
   private async send(command: string, timeout: number): Promise<Buffer> {
-    if (this.closed) throw new errors.UnknownError('Control socket is closed');
-    if (/[\r\n\0]/.test(command)) throw new errors.InvalidArgumentError('Expected a single command');
+    if (this.closed) {
+      throw new errors.UnknownError('Control socket is closed');
+    }
+    if (/[\r\n\0]/.test(command)) {
+      throw new errors.InvalidArgumentError('Expected a single command');
+    }
     clearTimeout(this.idle);
     // ApkSim serves only one client at a time. Yield to waiting CLI clients
     // even during continuous polling, without interrupting a slow response.
@@ -113,7 +128,9 @@ export class ControlSocket {
     if (this.connection) {
       const {socket, started} = this.connection;
       socket.off('readable', this.disconnect);
-      if (socket.destroyed || start - started >= this.maxAgeMs) this.disconnect();
+      if (socket.destroyed || start - started >= this.maxAgeMs) {
+        this.disconnect();
+      }
     }
     const reused = !!this.connection;
     const connection = (this.connection ??= open(this.path));

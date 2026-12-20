@@ -32,7 +32,7 @@ the server. Use the resulting APKs only in a dedicated test instance.
 
 ## Run
 
-For independent Linux setup, run `npm ci && npm run build` in the driver directory, then
+For independent Linux setup, run `npm install && npm run build` in the driver directory, then
 register both the driver directory and its `test/bench` subdirectory with
 `appium driver install --source=local` in an isolated APPIUM_HOME.
 Run from the driver directory with the same user and environment.

@@ -8,7 +8,9 @@ import {createRequest} from './request.mjs';
 
 export async function prepare(instance, apks = []) {
   const sim = await ApkSim.create({instance, androidCli: process.env.ANDROID_CLI, execTimeout: 60000});
-  for (const apk of apks) await sim.install(apk);
+  for (const apk of apks) {
+    await sim.install(apk);
+  }
   return sim;
 }
 
@@ -33,7 +35,9 @@ export async function startTrial(sim, backend, {timeoutSeconds, profile, port, m
       : async () => (await call('/status')).ready;
     const deadline = performance.now() + 60000;
     while (run.process.isRunning && performance.now() < deadline) {
-      if (await ready().catch(() => false)) return run;
+      if (await ready().catch(() => false)) {
+        return run;
+      }
       await delay(50);
     }
     throw await launchFailure(run, socket ? 'run' : 'instrument', () => diagnostic);

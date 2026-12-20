@@ -10,7 +10,9 @@ const appPackage = 'dev.example.webcheck';
 const runner = process.env.APKSIM_WEB_RUNNER;
 assert(runner || process.argv[2], 'Pass the test APK path');
 
-if (runner && process.argv.length > 2) await prepare(runner, process.argv.slice(2));
+if (runner && process.argv.length > 2) {
+  await prepare(runner, process.argv.slice(2));
+}
 
 const {sessionId} = await call('/session', {
   capabilities: {
@@ -38,13 +40,18 @@ try {
   let contexts;
   for (let i = 0; i < 150; i++) {
     contexts = await cmd('/contexts');
-    if (contexts.includes(web)) break;
+    if (contexts.includes(web)) {
+      break;
+    }
     await wait(100);
   }
   assert.deepEqual(contexts, runner ? [web] : ['NATIVE_APP', web]);
   await cmd('/context', {name: web});
   await cmd('/timeouts', {implicit: 5000});
-  const keys = [{type: 'keyDown', value: 'a'}, {type: 'keyUp', value: 'a'}];
+  const keys = [
+    {type: 'keyDown', value: 'a'},
+    {type: 'keyUp', value: 'a'},
+  ];
   await assert.rejects(cmd('/actions', {actions: [{id: 'keys', type: 'key', actions: keys}]}), {
     code: 'unsupported operation',
   });
@@ -100,15 +107,11 @@ try {
   await assert.rejects(cmd(blocked + '/value', {text: 'blocked'}), {code: 'element not interactable'});
   await assert.rejects(cmd(blocked + '/clear', {}), {code: 'element not interactable'});
   const batch = await cmd('/execute/sync', {
-    script:
-      'return Array.from({length: 1001}, () => document.body.appendChild(document.createElement("span")))',
+    script: 'return Array.from({length: 1001}, () => document.body.appendChild(document.createElement("span")))',
     args: [],
   });
   assert.equal(batch.length, 1001);
-  assert.equal(
-    await cmd('/execute/sync', {script: 'return arguments[0].localName', args: [batch[0]]}),
-    'span',
-  );
+  assert.equal(await cmd('/execute/sync', {script: 'return arguments[0].localName', args: [batch[0]]}), 'span');
   if (!runner) {
     await cmd('/context', {name: 'NATIVE_APP'});
     assert.match(await cmd('/source'), /android.webkit.WebView/);

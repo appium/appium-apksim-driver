@@ -15,11 +15,12 @@ assert(modes.length, 'Expected ApkSim benchmark rows');
 const groups = modes.map((mode) => rows.filter((row) => row.backend === mode && row.index > 0));
 const size = groups[0].length;
 assert(size > 0);
-for (const group of groups)
+for (const group of groups) {
   assert.deepEqual(
     group.map((row) => row.index),
     Array.from({length: size}, (_, i) => i + 1),
   );
+}
 
 function median(numbers) {
   assert(numbers.every(Number.isFinite));

@@ -1,5 +1,6 @@
 // Exercise native views, modal dialogs and navigation on unmodified Fossify APKs.
 import assert from 'node:assert/strict';
+
 import {open, until} from './sessions.mjs';
 
 async function exercise(app, check) {
@@ -7,7 +8,7 @@ async function exercise(app, check) {
   try {
     const {cmd, find} = session;
     await cmd('/timeouts', {implicit: 5000});
-    const click = async (value) => cmd(await find(value, 'accessibility id') + '/click', {});
+    const click = async (value) => cmd((await find(value, 'accessibility id')) + '/click', {});
     const visible = (id) => until(async () => (await cmd('/source')).includes('resource-id="' + id + '"'), true);
     await check({cmd, find, click, visible});
   } finally {

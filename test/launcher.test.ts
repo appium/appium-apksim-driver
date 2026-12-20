@@ -10,7 +10,9 @@ import {launch, launchFailure} from '../lib/launch.js';
 
 test('reports unsupported hosts through @appium/apksim', async (t) => {
   // Exercise the real host check on Windows. Simulate an unsupported host elsewhere.
-  if (process.platform !== 'win32') t.mock.method(ApkSim, 'isSupportedPlatform', () => false);
+  if (process.platform !== 'win32') {
+    t.mock.method(ApkSim, 'isSupportedPlatform', () => false);
+  }
   await assert.rejects(launch({apksimInstance: 'demo', appPackage: 'demo'}), ApkSimEnvironmentError);
 });
 
@@ -42,8 +44,11 @@ for (const runner of [false, true]) {
       const dir = await mkdtemp(join(tmpdir(), 'launcher-'));
       const original = process.env.ANDROID_CLI;
       t.after(async () => {
-        if (original === undefined) delete process.env.ANDROID_CLI;
-        else process.env.ANDROID_CLI = original;
+        if (original === undefined) {
+          delete process.env.ANDROID_CLI;
+        } else {
+          process.env.ANDROID_CLI = original;
+        }
         await rm(dir, {recursive: true, force: true});
       });
 

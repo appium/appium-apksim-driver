@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
-import {promisify} from 'node:util';
 import {pathToFileURL} from 'node:url';
+import {promisify} from 'node:util';
 
 import {ControlSocket, socketPath} from '../../build/lib/socket.js';
 
@@ -26,12 +26,16 @@ async function measure(send, mode, index) {
   await send('dump-views');
   let active = true;
   async function poll() {
-    while (active) await send('dump-views');
+    while (active) {
+      await send('dump-views');
+    }
   }
   const polling = mode === 'idle' ? undefined : poll();
   try {
     // Vary the phase so the peer doesn't always arrive at a reconnect.
-    if (mode === 'busy') await wait((index * 29) % 97);
+    if (mode === 'busy') {
+      await wait((index * 29) % 97);
+    }
     const start = performance.now();
     const reply = mode === 'cli' ? await pingCli() : await previous(path, 'ping');
     const ms = performance.now() - start;

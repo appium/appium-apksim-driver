@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {appendFileSync, mkdirSync, writeFileSync} from 'node:fs';
-import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
 
 import {prepare, startTrial} from '../simulator.mjs';
-import {checkPort, startServer} from './server.mjs';
 import {exercise} from './flow.mjs';
+import {checkPort, startServer} from './server.mjs';
 
 const {APKSIM_APP, APKSIM_TEST_APP} = process.env;
 const instance = 'bench-' + Date.now().toString(36);
 const {env} = process;
-const readyMarker =
-  {calendar: 'month_view_background', files: 'TestFolder001'}[env.APKSIM_BENCH] ?? '"Ready"';
+const readyMarker = {calendar: 'month_view_background', files: 'TestFolder001'}[env.APKSIM_BENCH] ?? '"Ready"';
 const count = Number(process.argv[2] ?? 6);
 const file = process.argv[3] ?? 'run-' + Date.now() + '.jsonl';
 const port = 4786;
@@ -45,7 +44,9 @@ async function trial(backend, index) {
 }
 
 const modes = process.argv.slice(4);
-if (!modes.length) modes.push('socket', 'uia2', 'tuned');
+if (!modes.length) {
+  modes.push('socket', 'uia2', 'tuned');
+}
 assert(modes.every((x) => ['socket', 'uia2', 'tuned'].includes(x)));
 assert(Number.isSafeInteger(count) && count >= 0);
 const needsRunner = modes.some((mode) => mode !== 'socket');
@@ -59,8 +60,9 @@ if (needsRunner) {
 const sim = await prepare(instance, apks);
 if (env.APKSIM_BENCH === 'files') {
   const dir = env.HOME + '/.apksim/run/' + instance + '/sdcard';
-  for (let i = 1; i <= 180; i++)
+  for (let i = 1; i <= 180; i++) {
     mkdirSync(dir + '/TestFolder' + String(i).padStart(3, '0'), {recursive: true});
+  }
 }
 writeFileSync(file, '', {flag: 'wx'});
 const {call, stop} = await startServer(port);

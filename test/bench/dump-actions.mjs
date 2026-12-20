@@ -51,10 +51,11 @@ const before = await prepare(Previous);
 const after = await prepare(ApkSimDriver);
 const samples = {before: [], after: []};
 for (let i = 0; i < 36; i++) {
-  const pair =
-    i % 2 ? {before: await before(), after: await after()} : {after: await after(), before: await before()};
+  const pair = i % 2 ? {before: await before(), after: await after()} : {after: await after(), before: await before()};
   assert.deepEqual(pair.before.touch, pair.after.touch);
-  if (i < 6) continue;
+  if (i < 6) {
+    continue;
+  }
   samples.before.push(pair.before);
   samples.after.push(pair.after);
 }

@@ -32,7 +32,9 @@ export async function startServer(port, logLevel = 'info') {
     try {
       process.kill(-proc.pid, sig);
     } catch (e) {
-      if (e.code !== 'ESRCH') throw e;
+      if (e.code !== 'ESRCH') {
+        throw e;
+      }
     }
   }
   async function stop() {
@@ -44,11 +46,15 @@ export async function startServer(port, logLevel = 'info') {
   const call = createRequest('http://127.0.0.1:' + port, 30000);
   const deadline = performance.now() + 60000;
   while (proc.exitCode === null && proc.signalCode === null && performance.now() < deadline) {
-    if (await call('/status').catch(() => null)) return {pid: proc.pid, call, stop};
+    if (await call('/status').catch(() => null)) {
+      return {pid: proc.pid, call, stop};
+    }
     await delay(100);
   }
   const timedOut = proc.exitCode === null && proc.signalCode === null;
   await stop();
-  if (timedOut) throw new errors.TimeoutError('Appium startup timed out: ' + tail);
+  if (timedOut) {
+    throw new errors.TimeoutError('Appium startup timed out: ' + tail);
+  }
   throw new Error('Appium exited before startup (' + (proc.signalCode ?? proc.exitCode) + '): ' + tail);
 }

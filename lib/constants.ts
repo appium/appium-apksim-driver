@@ -86,14 +86,7 @@ export const EXECUTE_METHOD_MAP = {
   'mobile: getCurrentPackage': {command: 'getCurrentPackage'},
 } as const;
 
-export const SENSOR_POSES = [
-  'portrait',
-  'reverse-portrait',
-  'landscape',
-  'reverse-landscape',
-  'flat',
-  'face-down',
-];
+export const SENSOR_POSES = ['portrait', 'reverse-portrait', 'landscape', 'reverse-landscape', 'flat', 'face-down'];
 
 export const DEVICE_PROFILES = ['phone', 'phone-bars', 'phone-small', 'foldable', 'tablet', 'tv', 'wear', 'auto'];
 

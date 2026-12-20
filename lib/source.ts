@@ -69,7 +69,9 @@ export type Tree = ReturnType<typeof snapshot> & {
   lastXPath?: {selector: string; items: Item[]; reusable?: boolean};
 };
 function clipped(bounds?: number[], parent?: number[]) {
-  if (!bounds || !parent) return bounds;
+  if (!bounds || !parent) {
+    return bounds;
+  }
   return [
     Math.max(bounds[0], parent[0]),
     Math.max(bounds[1], parent[1]),
@@ -87,12 +89,20 @@ function isList(cls: string) {
 // The simulator omits scrollable for some Compose containers. Only infer it
 // from overflow of the original bounds, before clipping to the parent.
 function isScrollable(view: View) {
-  if (view.scrollable != null) return view.scrollable;
-  if (!view.bounds || !view.children?.length) return false;
-  if (!view.virtual && !isList(view.class) && !view.class.endsWith('ScrollView')) return false;
+  if (view.scrollable != null) {
+    return view.scrollable;
+  }
+  if (!view.bounds || !view.children?.length) {
+    return false;
+  }
+  if (!view.virtual && !isList(view.class) && !view.class.endsWith('ScrollView')) {
+    return false;
+  }
   const [l, t, r, b] = view.bounds;
   return view.children.some((child) => {
-    if (!child.bounds || child.shown === false) return false;
+    if (!child.bounds || child.shown === false) {
+      return false;
+    }
     const [x, y, right, bottom] = child.bounds;
     return x < l || y < t || right > r || bottom > b;
   });
@@ -106,11 +116,17 @@ function visit(
   limit: number[] | undefined,
   all: Item[],
 ) {
-  if (!view || view.shown === false || (view.visibility && view.visibility !== 'VISIBLE')) return;
+  if (!view || view.shown === false || (view.visibility && view.visibility !== 'VISIBLE')) {
+    return;
+  }
   // Compose creates an empty interop host even when no Android Views are embedded.
-  if (view.class === 'androidx.compose.ui.platform.AndroidViewsHandler' && !view.children?.length) return;
+  if (view.class === 'androidx.compose.ui.platform.AndroidViewsHandler' && !view.children?.length) {
+    return;
+  }
   const bounds = clipped(view.bounds, limit);
-  if (bounds && (bounds[2] <= bounds[0] || bounds[3] <= bounds[1])) return;
+  if (bounds && (bounds[2] <= bounds[0] || bounds[3] <= bounds[1])) {
+    return;
+  }
   const cls = CLASS_NAMES.get(view.class) ?? view.class;
   const tag = /^[a-zA-Z_][\w.-]*$/.test(cls) ? cls : 'node';
   // dump-views emits #0x... for runtime IDs with no resource name.
@@ -160,9 +176,13 @@ export function snapshot(dump: WindowList & {display?: Display}, multi = false) 
     const windowKey = JSON.stringify([window.id, window.name ?? title, pkg]);
     const occurrence = occurrences.get(windowKey) ?? 0;
     occurrences.set(windowKey, occurrence + 1);
-    if (!multi && window !== active) continue;
+    if (!multi && window !== active) {
+      continue;
+    }
     const path = windowKey + ':' + occurrence;
-    if (window === active) activePath = path;
+    if (window === active) {
+      activePath = path;
+    }
     visit(window.root, root, path, pkg, screen, all);
   }
   return {
@@ -223,15 +243,21 @@ function attributes(item: Root | Item): Record<string, unknown> {
 }
 
 function xmlValue(value: unknown) {
-  if (typeof value !== 'string') return String(value);
+  if (typeof value !== 'string') {
+    return String(value);
+  }
   return INVALID_XML.test(value) ? value.replace(INVALID_XML_CHARS, '') : value;
 }
 
 // XPath sees literal XML attributes without WebDriver aliases or null strings.
 function xmlAttribute(item: Item, key: string) {
   // Skip building the full attribute map for frequent exact-match lookups.
-  if (key === 'text') return xmlValue(visibleText(item.view));
-  if (key === 'resource-id') return item.id ? xmlValue(item.id) : null;
+  if (key === 'text') {
+    return xmlValue(visibleText(item.view));
+  }
+  if (key === 'resource-id') {
+    return item.id ? xmlValue(item.id) : null;
+  }
   const attrs = attributes(item);
   return Object.hasOwn(attrs, key) && attrs[key] != null ? xmlValue(attrs[key]) : null;
 }
@@ -239,8 +265,12 @@ function xmlAttribute(item: Item, key: string) {
 export function attribute(item: Item, name: string) {
   const normalized = name.toLowerCase();
   const key = ATTRIBUTE_ALIASES.get(normalized) ?? normalized;
-  if (key === 'selection-start') return String(item.view.selectionStart ?? null);
-  if (key === 'selection-end') return String(item.view.selectionEnd ?? null);
+  if (key === 'selection-start') {
+    return String(item.view.selectionStart ?? null);
+  }
+  if (key === 'selection-end') {
+    return String(item.view.selectionEnd ?? null);
+  }
   const attrs = attributes(item);
   if (key === 'index' || !Object.hasOwn(attrs, key)) {
     throw new errors.UnknownCommandError('Unknown element attribute ' + name);
@@ -258,9 +288,13 @@ export function serialize(item: Root): string {
   let xml = '<' + item.tag;
   const attrs = attributes(item);
   for (const key in attrs) {
-    if (attrs[key] != null) xml += ' ' + key + '="' + escape(attrs[key]) + '"';
+    if (attrs[key] != null) {
+      xml += ' ' + key + '="' + escape(attrs[key]) + '"';
+    }
   }
-  if (!item.children.length) return xml + '/>';
+  if (!item.children.length) {
+    return xml + '/>';
+  }
   return xml + '>' + item.children.map(serialize).join('') + '</' + item.tag + '>';
 }
 
@@ -270,9 +304,13 @@ function buildDocument(root: Root) {
   function append(item: Root | Item, node: ReturnType<typeof doc.createElement>) {
     const attrs = attributes(item);
     for (const key in attrs) {
-      if (attrs[key] != null) node.setAttribute(key, xmlValue(attrs[key]));
+      if (attrs[key] != null) {
+        node.setAttribute(key, xmlValue(attrs[key]));
+      }
     }
-    if ('view' in item) records.set(node, item);
+    if ('view' in item) {
+      records.set(node, item);
+    }
     for (const child of item.children) {
       const element = doc.createElement(child.tag);
       node.appendChild(element);
@@ -295,7 +333,9 @@ facade.getAllAttributes = (node, bucket) => {
 };
 
 function xpathDocument(tree: Tree, context?: Item) {
-  if (!context) return (tree.root.document ??= buildDocument(tree.root));
+  if (!context) {
+    return (tree.root.document ??= buildDocument(tree.root));
+  }
   // Retain only the last isolated subtree. Its parent and siblings must stay out of scope.
   if (tree.scopedDocument?.root !== context) {
     tree.scopedDocument = {root: context, ...buildDocument(context)};
@@ -314,13 +354,19 @@ function evaluateXPath(tree: Tree, selector: string, scope?: Item) {
     const cause = err as Error;
     throw new errors.InvalidSelectorError(cause.message, cause);
   }
-  if (nodes.some((n) => n.nodeType !== 1)) throw new errors.InvalidSelectorError('Expected view elements');
+  if (nodes.some((n) => n.nodeType !== 1)) {
+    throw new errors.InvalidSelectorError('Expected view elements');
+  }
   return nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
 }
 
 function canReuseXPath(selector: string) {
-  if (selector.includes('#') || selector.includes('=>')) return false;
-  if (!selector.includes('(')) return true;
+  if (selector.includes('#') || selector.includes('=>')) {
+    return false;
+  }
+  if (!selector.includes('(')) {
+    return true;
+  }
   try {
     const doc = new DOMImplementation().createDocument(null, 'query', null);
     const ast = fontoxpath.parseScript<Element>(selector, {}, doc as unknown as Document);
@@ -337,12 +383,16 @@ function canReuseXPath(selector: string) {
 }
 
 function locateByXPath(tree: Tree, selector: string, context?: Item) {
-  if (context) return evaluateXPath(tree, selector, context);
+  if (context) {
+    return evaluateXPath(tree, selector, context);
+  }
 
   const last = tree.lastXPath;
   if (last?.selector === selector) {
     last.reusable ??= canReuseXPath(selector);
-    if (last.reusable) return last.items;
+    if (last.reusable) {
+      return last.items;
+    }
     return evaluateXPath(tree, selector);
   }
 
@@ -351,9 +401,7 @@ function locateByXPath(tree: Tree, selector: string, context?: Item) {
   if (exact) {
     const [, tag, name, quoted, singleQuoted] = exact;
     const value = quoted ?? singleQuoted;
-    const items = tree.all.filter(
-      (item) => (tag === '*' || item.tag === tag) && xmlAttribute(item, name) === value,
-    );
+    const items = tree.all.filter((item) => (tag === '*' || item.tag === tag) && xmlAttribute(item, name) === value);
     tree.lastXPath = {selector, items, reusable: true};
     return items;
   }
@@ -364,15 +412,27 @@ function locateByXPath(tree: Tree, selector: string, context?: Item) {
 }
 
 export function locate(tree: Tree, strategy: string, selector: string, context?: Item) {
-  if (!NATIVE_STRATEGIES.includes(strategy)) throw new errors.InvalidSelectorError(strategy);
-  if (strategy === 'id' && !selector) return [];
-  if (strategy === 'xpath') return locateByXPath(tree, selector, context);
+  if (!NATIVE_STRATEGIES.includes(strategy)) {
+    throw new errors.InvalidSelectorError(strategy);
+  }
+  if (strategy === 'id' && !selector) {
+    return [];
+  }
+  if (strategy === 'xpath') {
+    return locateByXPath(tree, selector, context);
+  }
 
   const prefix = context && context.path + '.';
   return tree.all.filter((item) => {
-    if (prefix && !item.path.startsWith(prefix)) return false;
-    if (strategy === 'id') return item.id === selector;
-    if (strategy === 'class name') return item.cls === selector;
+    if (prefix && !item.path.startsWith(prefix)) {
+      return false;
+    }
+    if (strategy === 'id') {
+      return item.id === selector;
+    }
+    if (strategy === 'class name') {
+      return item.cls === selector;
+    }
     return item.view.desc === selector;
   });
 }

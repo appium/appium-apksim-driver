@@ -15,3 +15,5 @@ test/fixtures/compose/local.properties
 /*.jsonl
 /test/bench/*.jsonl
 /recording.mp4
+
+/package-lock.json

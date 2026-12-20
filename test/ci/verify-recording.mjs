@@ -27,7 +27,9 @@ for (let offset = stride; offset < frames.length; offset += stride) {
   let count = 0;
   // Exclude the system bars so a clock update cannot pass this check.
   for (let i = 270 * 30; i < 270 * 560; i++) {
-    if (Math.abs(frames[i] - frames[offset + i]) > 40) count++;
+    if (Math.abs(frames[i] - frames[offset + i]) > 40) {
+      count++;
+    }
   }
   changed = Math.max(changed, count);
 }

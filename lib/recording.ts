@@ -30,10 +30,7 @@ import {
 import type {launch} from './launch.js';
 
 type Upload = NonNullable<Parameters<typeof net.uploadFile>[2]>;
-export interface RecordingOptions extends Pick<
-  Upload,
-  'method' | 'headers' | 'fileFieldName' | 'formFields'
-> {
+export interface RecordingOptions extends Pick<Upload, 'method' | 'headers' | 'fileFieldName' | 'formFields'> {
   remotePath?: string;
   user?: string;
   pass?: string;
@@ -46,37 +43,45 @@ export interface RecordingOptions extends Pick<
 
 export function recordingOptions(options: RecordingOptions) {
   for (const name of ['forceRestart', 'bugReport'] as const) {
-    if (options[name] != null && typeof options[name] !== 'boolean')
+    if (options[name] != null && typeof options[name] !== 'boolean') {
       throw new errors.InvalidArgumentError(name + ' must be a boolean');
+    }
   }
   for (const name of ['timeLimit', 'bitRate'] as const) {
     const value = options[name];
-    if (value != null && typeof value !== 'number' && typeof value !== 'string')
+    if (value != null && typeof value !== 'number' && typeof value !== 'string') {
       throw new errors.InvalidArgumentError(name + ' must be a number or numeric string');
+    }
   }
   const seconds = Number(options.timeLimit ?? RECORDING_DEFAULT_SECONDS);
-  if (!Number.isFinite(seconds) || seconds < 1 || seconds > RECORDING_MAX_SECONDS)
+  if (!Number.isFinite(seconds) || seconds < 1 || seconds > RECORDING_MAX_SECONDS) {
     throw new errors.InvalidArgumentError('timeLimit must be between 1 and 1800 seconds');
+  }
   const rate = Number(options.bitRate ?? 4000000);
-  if (!Number.isSafeInteger(rate) || rate < 1 || rate > 100000000)
+  if (!Number.isSafeInteger(rate) || rate < 1 || rate > 100000000) {
     throw new errors.InvalidArgumentError('Invalid recording bitRate');
-  if (options.bugReport)
+  }
+  if (options.bugReport) {
     throw new errors.UnsupportedOperationError('Android screenrecord overlays are unavailable on ApkSim');
+  }
   const size = options.videoSize;
   if (size != null) {
     if (
       typeof size !== 'string' ||
       !/^\d+x\d+$/.test(size) ||
       size.split('x').some((v) => Number(v) < 2 || Number(v) > MAX_WINDOW_DIMENSION || Number(v) % 2)
-    )
+    ) {
       throw new errors.InvalidArgumentError('videoSize must be WIDTHxHEIGHT with positive even dimensions');
+    }
   }
   return {seconds, rate, size};
 }
 
 async function result(path: string, options: RecordingOptions) {
   const {remotePath, user, pass, method, headers, fileFieldName, formFields} = options;
-  if (!remotePath) return (await util.toInMemoryBase64(path)).toString();
+  if (!remotePath) {
+    return (await util.toInMemoryBase64(path)).toString();
+  }
   await net.uploadFile(path, remotePath, {
     method: method || 'PUT',
     headers,
@@ -100,7 +105,13 @@ async function windowOwners(root: number) {
       }),
   );
   const owners = new Set([root]);
-  for (const parent of owners) for (const [pid, ppid] of parents) if (ppid === parent) owners.add(pid);
+  for (const parent of owners) {
+    for (const [pid, ppid] of parents) {
+      if (ppid === parent) {
+        owners.add(pid);
+      }
+    }
+  }
   return [...owners].join(',');
 }
 
@@ -155,14 +166,17 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
       failure = err;
     });
     child.once('close', (code) => {
-      if (!failure && (code !== 0 || (mac && !stopping)))
+      if (!failure && (code !== 0 || (mac && !stopping))) {
         failure = new errors.UnknownError('Recording ended unexpectedly: ' + diagnostic);
+      }
       clearTimeout(timer);
       resolve();
     });
   });
   function finish() {
-    if (stopping || child.exitCode != null || child.signalCode != null) return;
+    if (stopping || child.exitCode != null || child.signalCode != null) {
+      return;
+    }
     stopping = true;
     clearTimeout(timer);
     child.stdin.end(window ? 'q\n' : undefined);
@@ -176,19 +190,22 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
     while (!stopping && child.exitCode == null && !child.stdin.destroyed) {
       const time = performance.now();
       const png = await command('screenshot');
-      if (stopping || child.stdin.destroyed) return;
-      await new Promise<void>((resolve, reject) =>
-        child.stdin.write(png, (err) => (err ? reject(err) : resolve())),
-      );
+      if (stopping || child.stdin.destroyed) {
+        return;
+      }
+      await new Promise<void>((resolve, reject) => child.stdin.write(png, (err) => (err ? reject(err) : resolve())));
       ready();
       await wait(Math.max(0, 1000 / HEADLESS_FPS - (performance.now() - time)), undefined, {ref: false});
     }
   }
-  if (!window)
+  if (!window) {
     void capture().catch((err) => {
-      if (!stopping && child.exitCode == null) failure = err;
+      if (!stopping && child.exitCode == null) {
+        failure = err;
+      }
       finish();
     });
+  }
   try {
     await Promise.race([
       window ? once(child.stdout, 'data') : firstFrame,
@@ -209,7 +226,9 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
   return async () => {
     finish();
     await closed;
-    if (failure) throw failure;
+    if (failure) {
+      throw failure;
+    }
   };
 }
 
@@ -220,10 +239,12 @@ export class ScreenRecorder {
     const config = recordingOptions(options);
     // Check the new request before consuming a clip from a terminated app.
     const {window} = source;
-    if (window && (!window.pid || (!window.display && process.platform !== 'darwin')))
+    if (window && (!window.pid || (!window.display && process.platform !== 'darwin'))) {
       throw new errors.UnsupportedOperationError('Recording requires a running ApkSim window');
-    if (window && process.platform === 'darwin' && options.bitRate != null)
+    }
+    if (window && process.platform === 'darwin' && options.bitRate != null) {
       throw new errors.UnsupportedOperationError('ScreenCaptureKit controls its own bit rate');
+    }
     const previous = await this.stop(options, options.forceRestart);
     const dir = await mkdtemp(join(tmpdir(), 'apksim-video-'));
     const path = join(dir, 'screen.mp4');
@@ -243,7 +264,9 @@ export class ScreenRecorder {
 
   async stop(options: RecordingOptions = {}, discard = false) {
     const recording = this.active;
-    if (!recording) return '';
+    if (!recording) {
+      return '';
+    }
     this.active = undefined;
     try {
       await recording.stop();

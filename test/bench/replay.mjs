@@ -33,8 +33,7 @@ for (const file of files) {
         compound: '//*[@resource-id="org.fossify.filemanager:id/item_name" and @text="TestFolder002"]',
         contains: '//*[contains(@text,"TestFolder002")]',
         matches: '//*[matches(@text,"^TestFolder002$")]',
-        position:
-          '(//*[@resource-id="org.fossify.filemanager:id/item_name" and starts-with(@text,"TestFolder")])[2]',
+        position: '(//*[@resource-id="org.fossify.filemanager:id/item_name" and starts-with(@text,"TestFolder")])[2]',
       }
     : {
         compound: '//*[@enabled="true" and @displayed="true"]',
@@ -47,7 +46,9 @@ for (const file of files) {
       engine.locate(trees[i], 'xpath', query).map((item) => item.path),
     );
     assert.deepEqual(paths[0], paths[1], file + ' ' + query);
-    if (data.windows) assert.equal(paths[0].length, 1);
+    if (data.windows) {
+      assert.equal(paths[0].length, 1);
+    }
     const result = {file: basename(file), nodes, name, hits: paths[0].length};
     if (data.windows) {
       for (const reuse of [true, false]) {
@@ -62,7 +63,9 @@ for (const file of files) {
             const found = engine.locate(tree, 'xpath', query);
             const duration = performance.now() - start;
             assert.equal(found[0].view.text, 'TestFolder002');
-            if (i >= 4) samples[j].push(duration);
+            if (i >= 4) {
+              samples[j].push(duration);
+            }
           }
         }
         result[reuse ? 'reused' : 'fresh'] = samples.map((s) => +s.sort((a, b) => a - b)[5].toFixed(3));

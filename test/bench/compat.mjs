@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 
 import {DOMParser} from '@xmldom/xmldom';
-import xpath from 'xpath';
+import fontoxpath from 'fontoxpath';
 
 import {ELEMENT_KEY as key} from '../../lib/constants.ts';
 
@@ -27,7 +27,7 @@ export async function compat(cmd, row) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   row.bytes = Buffer.byteLength(xml);
   for (const [value, count] of Object.entries(selectors)) {
-    assert.equal(xpath.select(value, doc).length, count, 'source: ' + value);
+    assert.equal(fontoxpath.evaluateXPathToNodes(value, doc).length, count, 'source: ' + value);
     assert.equal((await cmd('/elements', {using: 'xpath', value})).length, count, 'lookup: ' + value);
   }
   const path = async (value, context = '', using = 'id') =>
