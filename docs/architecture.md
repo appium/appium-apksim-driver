@@ -334,7 +334,7 @@ The table shows completed loops per second. Higher is better.
 | WSL2 local, headless | 46.74 | 41.66 | −10.9% |
 | WSL2 local, isolated Xvfb | 30.17 | 32.02 | +6.1% |
 
-[CI measurements](https://github.com/KazuCocoa/appium-apksim-driver/actions/runs/50439639588)
+[CI measurements](https://github.com/appium/appium-apksim-driver/actions/runs/50439639588)
 use separate hosts. Compare within rows. Both window modes had a smaller
 relative penalty, but similar throughput to headless while recording.
 Choose window capture for smoother video and headless for simpler setup.

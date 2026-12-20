@@ -1,5 +1,7 @@
 # appium-apksim-driver
 
+[![Android compatibility](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml)
+
 Run Android UI tests against the Android CLI APK simulator (ApkSim) with
 Appium 4. The driver launches apps through the CLI and sends native commands
 over a local Unix socket. Native sessions need no ADB or UiAutomator2 server.
@@ -30,7 +32,7 @@ and Android CLI. The examples use the checkout's Appium binary and a separate
 driver installation directory.
 
 ```sh
-git clone https://github.com/KazuCocoa/appium-apksim-driver.git
+git clone https://github.com/appium/appium-apksim-driver.git
 cd appium-apksim-driver
 ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- version
 npm ci
