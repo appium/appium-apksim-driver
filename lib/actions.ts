@@ -200,31 +200,54 @@ export function areaPinch(
   };
 }
 
-// Validate the entire sequence before sending any input. Keys cannot be held
-// across commands, and modifiers are not silently converted to literal text.
-export function keyCommands(steps: Step[]) {
-  const commands = [];
-  for (let i = 0; i < steps.length; i += 2) {
-    const down = steps[i];
-    const up = steps[i + 1];
-    const value = down?.value;
-    if (
-      down?.type !== 'keyDown' ||
-      up?.type !== 'keyUp' ||
-      typeof value !== 'string' ||
-      [...value].length !== 1 ||
-      value !== up.value
-    ) {
-      throw new errors.InvalidArgumentError('Expected paired keyDown and keyUp actions');
+/** Convert WebDriver special keys while keeping contiguous Unicode text in one IME commit. */
+export function textCommands(text: string) {
+  const commands: string[] = [];
+  for (const part of text.split(/([\uE000-\uE05D])/u)) {
+    if (!part) {
+      continue;
     }
-    const specialKey = SPECIAL_KEYS.get(value);
-    if (specialKey) {
-      commands.push('input key ' + specialKey);
-    } else if (value >= '\uE000' && value <= '\uF8FF') {
+    const key = SPECIAL_KEYS.get(part);
+    if (key) {
+      commands.push('input key ' + key);
+    } else if (part[0] >= '\uE000' && part[0] <= '\uE05D') {
       throw new errors.InvalidArgumentError('Unsupported special key');
     } else {
-      commands.push('input text ' + JSON.stringify(value));
+      commands.push('input text ' + JSON.stringify(part));
     }
+  }
+  return commands;
+}
+
+/** Validate the entire source before sending input, including WebdriverIO's grouped downs and pause. */
+export function keyCommands(steps: Step[]) {
+  const commands: (string | number)[] = [];
+  const pending = new Map<string, number>();
+  for (const step of steps) {
+    if (step.type === 'pause') {
+      commands.push(durationOf(step));
+      continue;
+    }
+    const {value} = step;
+    if (typeof value !== 'string' || Array.from(value).length !== 1) {
+      throw new errors.InvalidArgumentError('Expected a single key');
+    }
+    const count = pending.get(value) ?? 0;
+    if (step.type === 'keyDown') {
+      commands.push(...textCommands(value));
+      pending.set(value, count + 1);
+    } else if (step.type === 'keyUp' && count) {
+      if (count === 1) {
+        pending.delete(value);
+      } else {
+        pending.set(value, count - 1);
+      }
+    } else {
+      throw new errors.InvalidArgumentError('Unmatched key action');
+    }
+  }
+  if (pending.size) {
+    throw new errors.InvalidArgumentError('Missing keyUp');
   }
   return commands;
 }

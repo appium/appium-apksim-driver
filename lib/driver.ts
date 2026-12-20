@@ -22,6 +22,7 @@ import {
   durationOf,
   isElementMove,
   keyCommands,
+  textCommands,
   isTouchSource,
   parseTouchSteps,
   type Source,
@@ -46,7 +47,7 @@ import {DeviceDriver} from './device.js';
 import {hasNativeLaunchOptions, launch, type LaunchOptions} from './launch.js';
 import type {RecordingOptions} from './recording.js';
 import {ControlSocket, socketPath} from './socket.js';
-import {attribute, focusedWindow, locate, serialize, snapshot, type Item, type Tree} from './source.js';
+import {isEditor, attribute, focusedWindow, locate, serialize, snapshot, type Item, type Tree} from './source.js';
 import {findWeb, openBridge, webCommands, webStrategies} from './webview.js';
 
 export {parseTouch, type Source} from './actions.js';
@@ -57,7 +58,7 @@ type Gesture = number | {touch: Touch; refreshSteps?: Step[]};
 
 function identity({view, inList}: Item) {
   const values = [view.class, view.resourceId, view.id, view.testTag, view.virtualId, view.desc];
-  if (inList && view.class !== 'android.widget.EditText') {
+  if (inList && !isEditor(view.class)) {
     values.push(view.text);
   }
   return JSON.stringify(values);
@@ -127,7 +128,7 @@ export class ApkSimDriver extends DeviceDriver {
     }
 
     if (apksimWebView || apksimWebViewRunner) {
-      this.bridge = await openBridge();
+      this.bridge = await openBridge((message) => this.log.warn(message));
     }
     const runnerReady = apksimWebViewRunner ? () => !!this.bridge?.connected : undefined;
     this.process = await launch(this.opts as LaunchOptions, this.bridge?.env, runnerReady);
@@ -158,7 +159,7 @@ export class ApkSimDriver extends DeviceDriver {
   }
 
   override async deleteSession(id?: string) {
-    await this.recorder.stop({}, true).catch((err) => this.log.warn(String(err)));
+    await this.recorder.discard();
     this.closeControl();
     this.bridge?.close();
     this.bridge = undefined;
@@ -196,8 +197,18 @@ export class ApkSimDriver extends DeviceDriver {
     return tree;
   }
 
+  private get webBridge() {
+    if (this.context === NATIVE_CONTEXT) {
+      throw new errors.NotImplementedError();
+    }
+    if (!this.bridge) {
+      throw new errors.NoSuchContextError();
+    }
+    return this.bridge;
+  }
+
   async webElement(command: keyof typeof webCommands, id: string, arg?: unknown) {
-    return this.execute(webCommands[command], [{[ELEMENT_KEY]: id}, arg]);
+    return this.webBridge.run(webCommands[command], [{[ELEMENT_KEY]: id}, arg]);
   }
 
   async getName(id: string) {
@@ -237,26 +248,25 @@ export class ApkSimDriver extends DeviceDriver {
 
   async execute(script: string | ((...args: never[]) => unknown), args: unknown[] = []) {
     if (typeof script !== 'string' || !script.startsWith('mobile:')) {
-      if (this.context !== NATIVE_CONTEXT) {
-        return this.bridge!.run(script, args);
-      }
-      throw new errors.NotImplementedError();
+      // Only Execute Script uses the session timeout. Internal DOM commands
+      // use the bridge default even when the client sets script to zero.
+      return this.webBridge.run(script, args, this.scriptTimeoutMs);
     }
     // appium_lib_core omits the space after the prefix.
     return this.executeMethod('mobile: ' + script.slice('mobile:'.length).trim(), args);
   }
 
   async title() {
-    return this.execute('return document.title');
+    return this.webBridge.run('return document.title');
   }
 
   async getUrl() {
-    return this.execute('return location.href');
+    return this.webBridge.run('return location.href');
   }
 
   override async getPageSource() {
     if (this.context !== NATIVE_CONTEXT) {
-      return this.execute('return document.documentElement.outerHTML');
+      return this.webBridge.run('return document.documentElement.outerHTML');
     }
     const tree = await this.tree();
     return (tree.xml ??= serialize(tree.root));
@@ -296,7 +306,7 @@ export class ApkSimDriver extends DeviceDriver {
         const tree = await this.tree();
         nodes = locate(tree, strategy, selector, context ? this.resolve(tree, context) : undefined);
       } else {
-        nodes = await findWeb(this.bridge!, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);
+        nodes = await findWeb(this.webBridge, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);
       }
       const remaining = deadline - performance.now();
       if (nodes.length || !(remaining > 0)) {
@@ -355,7 +365,7 @@ export class ApkSimDriver extends DeviceDriver {
 
   async active(): Promise<ElementRef> {
     if (this.context !== NATIVE_CONTEXT) {
-      return this.execute('return document.activeElement');
+      return this.webBridge.run('return document.activeElement');
     }
     const tree = await this.tree();
     return this.reference(
@@ -370,7 +380,7 @@ export class ApkSimDriver extends DeviceDriver {
 
   async back() {
     if (this.context !== NATIVE_CONTEXT) {
-      return this.execute('history.back()');
+      return this.webBridge.run('history.back()');
     }
     await this.command('back');
   }
@@ -531,7 +541,7 @@ export class ApkSimDriver extends DeviceDriver {
   async focusEditor(id: string) {
     const item = await this.current(id);
     const {view} = item;
-    if (!view.enabled || view.class !== 'android.widget.EditText') {
+    if (!view.enabled || !isEditor(view.class)) {
       throw new errors.ElementNotInteractableError();
     }
     if (!view.focused) {
@@ -556,13 +566,19 @@ export class ApkSimDriver extends DeviceDriver {
   async setValue(text: string | string[] | null, id: string) {
     const value = Array.isArray(text) ? text.join('') : text;
     if (this.context !== NATIVE_CONTEXT) {
+      if (value && /[\uE000-\uE05D]/u.test(value)) {
+        throw new errors.UnsupportedOperationError('WebView send keys supports literal text only');
+      }
       if (!(await this.webElement('value', id, value))) {
         throw new errors.ElementNotInteractableError();
       }
       return;
     }
+    const commands = textCommands(value ?? '');
     await this.focusEditor(id);
-    await this.command('input text ' + JSON.stringify(value));
+    for (const command of commands) {
+      await this.command(command);
+    }
   }
 
   async clear(id: string) {
@@ -642,7 +658,11 @@ export class ApkSimDriver extends DeviceDriver {
     const [source, second] = actions;
     if (actions.length === 1 && source.type === 'key') {
       for (const command of keyCommands(source.actions)) {
-        await this.command(command);
+        if (typeof command === 'number') {
+          await wait(command);
+        } else {
+          await this.command(command);
+        }
       }
       return;
     }

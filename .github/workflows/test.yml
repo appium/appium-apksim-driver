@@ -120,7 +120,11 @@ jobs:
         with:
           node-version: 24
       # Both benchmarks import the driver's W3C constants. UA2 runs its own pinned server.
+      - name: Install dependencies with the minimum supported Appium
+        if: matrix.driver == 'ApkSim' && runner.os == 'Linux'
+        run: npm install --no-save appium@4.0.0
       - run: npm install
+        if: matrix.driver != 'ApkSim' || runner.os != 'Linux'
       - name: Check style and architecture
         if: matrix.driver == 'ApkSim' && runner.os == 'Linux'
         run: |

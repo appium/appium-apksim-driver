@@ -317,3 +317,50 @@ test('element screenshots preserve the full PNG or crop the current frame with a
   await assert.rejects(capture('panel'), {name: 'UnableToCaptureScreen'});
   assert.equal(captures, 6);
 });
+
+for (const cls of [
+  'androidx.appcompat.widget.AppCompatEditText',
+  'com.google.android.material.textfield.TextInputEditText',
+]) {
+  test('sends mixed text and keys to ' + cls, async () => {
+    const {driver, view} = fixture();
+    Object.assign(view, {enabled: true, focused: true, class: cls});
+    const calls: string[] = [];
+    driver.command = async (line) => {
+      calls.push(line);
+      return Buffer.from('{"connection":"active"}');
+    };
+    const [id] = Object.values(await driver.findElOrEls('id', 'count', false));
+    await assert.rejects(driver.setValue('skip\uE008', id), {name: 'InvalidArgumentError'});
+    await driver.setValue('日本語\uE007ok', id);
+    assert.deepEqual(calls, ['input ime', 'input text "日本語"', 'input key ENTER', 'input text "ok"']);
+  });
+}
+
+test('validates WebdriverIO grouped keys and pauses before input', async () => {
+  const driver = new ApkSimDriver();
+  const calls: string[] = [];
+  driver.command = async (line) => {
+    calls.push(line);
+    return Buffer.alloc(0);
+  };
+  const actions = [
+    {type: 'keyDown', value: 'a'},
+    {type: 'keyDown', value: 'a'},
+    {type: 'keyDown', value: '\uE007'},
+    {type: 'pause', duration: 10},
+    {type: 'keyUp', value: 'a'},
+    {type: 'keyUp', value: 'a'},
+    {type: 'keyUp', value: '\uE007'},
+  ];
+  await assert.rejects(driver.performActions([{type: 'key', actions: actions.slice(0, -1)}]));
+  assert.deepEqual(calls, []);
+  await driver.performActions([{type: 'key', actions}]);
+  assert.deepEqual(calls, ['input text "a"', 'input text "a"', 'input key ENTER']);
+});
+
+test('WebView rejects mixed special keys before sending any text', async () => {
+  const driver = new ApkSimDriver();
+  driver.context = 'WEBVIEW_demo';
+  await assert.rejects(driver.setValue(['hello', '\uE007'], 'field'), {name: 'UnsupportedOperationError'});
+});

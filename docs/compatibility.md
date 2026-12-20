@@ -77,7 +77,7 @@ CLI 1.1.17205650, API 37 and WSL 2. These are functional checks. The
 | Class name, child lookup and implicit waits | Implemented | Use relative XPath inside an element. Prefer stable IDs when Compose classes differ. |
 | Page source and XPath | Partial | The hierarchy comes from simulator views. Classes, inferred attributes, clipping and XPath functions can differ. Avoid absolute paths and window IDs. See [source details](native.md#page-source-compatibility). |
 | `getAttribute` | Matched | The fixture checks text, name, class aliases, resource IDs, descriptions, package, selected flags and unknown attribute errors. WebDriver aliases do not become XML attributes. |
-| Send keys and clear | Matched | `Hello 日本語` round-tripped and cleared in Compose. Masked or selected text can behave differently. |
+| Send keys and clear | Matched | `Hello 日本語` round-tripped and cleared in Compose. Native input translates [supported keys](native.md#actions). WebView accepts literal text only. Masked or selected text can behave differently. |
 | Click, element text and rectangle | Matched | The counter changed after a click. The list rectangle supplied gesture coordinates. Screen offsets can differ. |
 | W3C single-touch swipes | Matched | Relative moves, a two-step swipe and a pause revealed row 9 and restored row 0. |
 | Pinch gestures | Partial | `mobile: pinchOpenGesture`, `mobile: pinchCloseGesture` and [symmetric horizontal W3C pinches](#pinch-gestures) in `NATIVE_APP`. |
@@ -88,6 +88,7 @@ CLI 1.1.17205650, API 37 and WSL 2. These are functional checks. The
 | Settings | Partial | `enableMultiWindows` controls native window inclusion. Do not assume UA2-specific idle or XPath settings apply. |
 | Native `mobile: getCurrentActivity` and `mobile: getCurrentPackage` | Matched | The [Ruby test](../examples/compose.rb) uses both through `appium_lib_core`. The space after the prefix is optional. |
 | `-android …` locators, including `-android uiautomator` | Unsupported by design | Use [portable native locators](design-principles.md#keep-locators-portable) across drivers. |
+| App and keyboard `mobile:` commands | Partial | [The shared Ruby test](../examples/compose.rb) checks installation, foreground and stopped states, relaunch and keyboard dismissal. ApkSim tries Escape, then [Tab, which may move focus or trigger validation](native.md#device-commands). It ignores the termination timeout. |
 | Other `mobile:` commands | Unsupported | Prefer WebDriver commands and W3C actions for shared tests. |
 | WebView contexts | Partial | A helper in the app or a signed runner is required. The runner has no native context. See [WebView setup](webview.md). |
 

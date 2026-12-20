@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 
+import {request, socketPath} from '../../build/lib/socket.js';
 import {createRequest, key} from '../request.mjs';
 import {prepare} from '../simulator.mjs';
 
@@ -14,12 +15,13 @@ if (runner && process.argv.length > 2) {
   await prepare(runner, process.argv.slice(2));
 }
 
+const instance = runner || 'web-' + Date.now().toString(36);
 const {sessionId} = await call('/session', {
   capabilities: {
     alwaysMatch: {
       platformName: 'Android',
       'appium:automationName': 'ApkSim',
-      'appium:apksimInstance': runner || 'web-' + Date.now().toString(36),
+      'appium:apksimInstance': instance,
       ...(runner
         ? {
             'appium:appPackage': appPackage,
@@ -77,8 +79,35 @@ try {
   assert.equal(await cmd('/title'), 'Demo');
   assert.equal(await cmd('/url'), 'https://example.test/');
   assert.match(await cmd('/source'), /<button/);
+  await cmd('/timeouts', {script: 50});
+  await assert.rejects(execute('const stop = Date.now()+250; while(Date.now()<stop) {}'), {code: 'script timeout'});
+  // The session timeout only applies to Execute Script. DOM reads must
+  // still work while a previous script finishes in the renderer.
+  await cmd('/timeouts', {script: 0});
+  assert.equal(await cmd('/title'), 'Demo');
+  assert.match(await cmd('/source'), /<button/);
+  assert.deepEqual(await find('id', 'field'), field);
+  assert.equal(await cmd('/element/' + field[key] + '/name'), 'input');
+  await cmd('/timeouts', {script: null});
+  assert.equal((await cmd('/timeouts')).script, null);
+  assert.equal(await execute('return 42'), 42);
+  await cmd('/timeouts', {script: 30000});
+  // Model a controlled input that tracks assignments through an own setter.
+  await execute(`
+    const field = document.querySelector('#field');
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    let tracked = field.value;
+    Object.defineProperty(field, 'value', {
+      get: native.get,
+      set(value) { tracked = value; native.set.call(this, value); }
+    });
+    field.addEventListener('input', () => {
+      if (field.value !== tracked) window.committed = tracked = field.value;
+    });
+  `);
   const editor = '/element/' + field[key];
   await cmd(editor + '/value', {text: 'Appium 日本語'});
+  assert.equal(await execute('return window.committed'), 'Appium 日本語');
   const button = await find('xpath', '//button');
   assert.deepEqual(await find('id', 'go'), button);
   const submit = '/element/' + button[key];
@@ -88,6 +117,7 @@ try {
   await cmd(submit + '/click', {});
   assert.equal(await cmd(submit + '/text'), 'Appium 日本語');
   await cmd(editor + '/clear', {});
+  assert.equal(await execute('return window.committed'), '');
   assert.equal(await cmd('/execute/sync', {script: 'return arguments[0].value', args: [field]}), '');
   assert.deepEqual(
     await cmd('/execute/sync', {
@@ -113,6 +143,16 @@ try {
   assert.equal(batch.length, 1001);
   assert.equal(await cmd('/execute/sync', {script: 'return arguments[0].localName', args: [batch[0]]}), 'span');
   if (!runner) {
+    // A second Activity covers the original WebView. Back must restore its
+    // document and element references without another call to attach().
+    await request(socketPath(instance), 'am start -n ' + appPackage + '/.MainActivity$Second');
+    await find('id', 'second');
+    assert.equal(await cmd('/title'), 'Second');
+    await cmd('/context', {name: 'NATIVE_APP'});
+    await cmd('/back', {});
+    await cmd('/context', {name: web});
+    assert.deepEqual(await find('id', 'field'), field);
+    assert.equal(await cmd('/title'), 'Demo');
     await cmd('/context', {name: 'NATIVE_APP'});
     assert.match(await cmd('/source'), /android.webkit.WebView/);
   }

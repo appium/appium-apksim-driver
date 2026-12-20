@@ -11,7 +11,15 @@ import {setTimeout as wait} from 'node:timers/promises';
 
 import {BaseDriver, errors} from 'appium/driver.js';
 
-import {APP_STATE, CAPABILITY_CONSTRAINTS, LOGCAT_LINES, MAX_WINDOW_DIMENSION, NATIVE_CONTEXT} from './constants.js';
+import {
+  APP_STATE,
+  CAPABILITY_CONSTRAINTS,
+  LOGCAT_LINES,
+  MAX_WINDOW_DIMENSION,
+  NATIVE_CONTEXT,
+  POLL_INTERVAL_MS,
+  KEYBOARD_HIDE_TIMEOUT_MS,
+} from './constants.js';
 import type {launch} from './launch.js';
 import {ScreenRecorder} from './recording.js';
 import type {ControlSocket} from './socket.js';
@@ -19,7 +27,7 @@ import {focusedWindow, type Item, type Tree} from './source.js';
 
 export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAINTS> {
   override desiredCapConstraints = CAPABILITY_CONSTRAINTS;
-  protected readonly recorder = new ScreenRecorder();
+  protected readonly recorder = new ScreenRecorder((message) => this.log.warn(message));
   protected control?: ControlSocket;
   process?: Awaited<ReturnType<typeof launch>>;
   packageName?: string;
@@ -121,14 +129,22 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     if (!(await this.isKeyboardShown())) {
       return;
     }
-    await this.command('input key ESCAPE');
-    for (let i = 0; i < 10; i++) {
-      if (!(await this.isKeyboardShown())) {
-        return;
+    // Compose may ignore Escape. Tab can move focus, so only use it if the
+    // IME stays visible. Back can finish the activity on ApkSim.
+    for (const key of ['ESCAPE', 'TAB']) {
+      await this.command('input key ' + key);
+      const deadline = performance.now() + KEYBOARD_HIDE_TIMEOUT_MS;
+      while (true) {
+        if (!(await this.isKeyboardShown())) {
+          return;
+        }
+        if (performance.now() >= deadline) {
+          break;
+        }
+        await wait(POLL_INTERVAL_MS);
       }
-      await wait(50);
     }
-    throw new errors.UnsupportedOperationError('The host IME still requests visibility after ESCAPE');
+    throw new errors.UnsupportedOperationError('The keyboard is still visible after Escape and Tab');
   }
 
   protected async tap({view, bounds}: Item) {
@@ -254,7 +270,7 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     if (activate === running) {
       return false;
     }
-    // A failed encoder must not block app recovery. stopRecordingScreen still reports the error.
+    // A failed encoder must not block app recovery.
     await this.recorder.finish().catch((err) => this.log.warn(String(err)));
     this.closeControl();
     this.resetElements();

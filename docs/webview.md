@@ -10,6 +10,28 @@
 Export `DROIDSIM_WEBVIEW=1` **before** starting the managed Appium server.
 Run the following commands from the repository root.
 
+**Rebuild the test APK containing the helper or the separate runner APK
+before using this driver.** The driver logs a warning when it authenticates an older helper. That helper can lose its only connection
+after a timeout, leaving the web context unavailable or ending instrumentation.
+In runner mode the target app itself needs no changes.
+
+## Timeouts and replies
+
+The session's `script` timeout applies only to Execute Script. Set it to
+`null` to disable the script deadline. Internal commands such as finding
+elements, clicking and reading page source have a separate 30-second timeout. They return the WebDriver `timeout` error.
+Only Execute Script returns `script timeout`.
+
+A timeout discards the late reply. It **does not guarantee cancellation**.
+The helper can remove a task still queued on the Android UI thread. Once
+submitted to the renderer, JavaScript may run even after the timeout.
+Check the page state before retrying a click or other action with side effects.
+
+For finite timeouts the driver gives the helper one extra second to report
+the result before disconnecting an unresponsive socket. A reply larger than
+32 MiB fails that command. The driver drains the reply so the next command
+can use the same connection.
+
 ## Hybrid app
 
 ApkSim uses a Java bridge for WebView automation. See
@@ -20,6 +42,13 @@ Use a managed session with `appium:apksimWebView` set to `true`.
 Include [ApkSimWebView.java](../android/webview/ApkSimWebView.java) **only in the test
 build**. Call `io.appium.apksim.ApkSimWebView.attach(view)` on the UI thread
 once for a JavaScript-enabled WebView. See [the example activity](../test/fixtures/webview/MainActivity.java).
+
+The most recently attached WebView receives commands. When a second
+activity closes and its WebView detaches, the driver returns to the
+previous WebView if it is still attached. A detached view reconnects
+when attached again. Use native Back to close an activity. WebView Back
+navigates browser history.
+
 The helper authenticates with a token over a local Unix socket. Linux uses an
 abstract socket and macOS uses a randomly named socket under `/tmp`.
 It allows Appium to execute scripts in the page. Do not ship it in production.
@@ -28,8 +57,8 @@ Poll contexts for `WEBVIEW_<package>` and switch back with `NATIVE_APP`.
 Supported operations include HTML source, URL, title, CSS, ID, class, tag and
 XPath lookup, DOM click, input and textarea editing, synchronous scripts and
 basic element state. The bridge uses JavaScript DOM events. It requires a page
-that allows dynamic JavaScript evaluation. One WebView and the top document
-are supported. Frames, multiple tabs, async scripts, WebView element screenshots
+that allows dynamic JavaScript evaluation. Only the top document of one WebView at a time
+is supported. Frames, multiple tabs, async scripts, WebView element screenshots
 and unmodified APKs are outside this mode. The native context can still locate
 the WebView container without the helper.
 
