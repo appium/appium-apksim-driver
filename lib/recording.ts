@@ -233,7 +233,7 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
 }
 
 export class ScreenRecorder {
-  private active?: {dir: string; path: string; stop: () => Promise<void>};
+  private active?: {dir: string; path: string; stop: () => Promise<void>; stopped?: Promise<void>};
 
   constructor(private readonly startEncoder: typeof begin = begin) {}
 
@@ -270,7 +270,12 @@ export class ScreenRecorder {
 
   // Keep a finalized clip available after the app is terminated.
   async finish() {
-    await this.active?.stop();
+    const recording = this.active;
+    if (recording) {
+      // Termination, restart and upload retries share one encoder shutdown.
+      recording.stopped ??= recording.stop();
+      await recording.stopped;
+    }
   }
 
   async stop(options: RecordingOptions = {}, discard = false) {
@@ -280,9 +285,9 @@ export class ScreenRecorder {
     }
     let clip = '';
     if (discard) {
-      await recording.stop().catch(() => {});
+      await this.finish().catch(() => {});
     } else {
-      await recording.stop();
+      await this.finish();
       clip = await result(recording.path, options);
     }
     this.active = undefined;

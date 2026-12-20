@@ -138,3 +138,20 @@ test('forceRestart discards the failed encoder on the first attempt', async () =
   await recorder.stop({}, true);
   assert.equal(starts, 2);
 });
+
+test('a failed upload stops the replacement and preserves the first clip for retry', async () => {
+  const stopped: string[] = [];
+  let starts = 0;
+  const recorder = new ScreenRecorder(async (_, path) => {
+    const clip = String(++starts);
+    await writeFile(path, clip);
+    return async () => {
+      stopped.push(clip);
+    };
+  });
+  await recorder.start(headless);
+  await recorder.finish();
+  await assert.rejects(recorder.start(headless, {remotePath: 'invalid URL'}), {code: 'ERR_INVALID_URL'});
+  assert.equal(await recorder.stop(), Buffer.from('1').toString('base64'));
+  assert.deepEqual(stopped, ['1', '2']);
+});
