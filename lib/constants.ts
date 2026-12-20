@@ -39,6 +39,7 @@ export const LAUNCH_TIMEOUT_MS = 45000;
 export const LAUNCH_COMMAND_TIMEOUT_MS = 1500;
 export const DEFAULT_APP_WAIT_MS = 20000;
 export const EDITOR_FOCUS_TIMEOUT_MS = 4000;
+export const KEYBOARD_HIDE_TIMEOUT_MS = 500;
 export const POLL_INTERVAL_MS = 100;
 
 export const CAPABILITY_CONSTRAINTS = {
@@ -71,7 +72,15 @@ const pinchParams = {
   optional: ['elementId', 'left', 'top', 'width', 'height', 'speed'],
 } as const;
 
+const appParams = {required: ['appId']} as const;
+
 export const EXECUTE_METHOD_MAP = {
+  'mobile: activateApp': {command: 'activateApp', params: appParams},
+  'mobile: terminateApp': {command: 'terminateApp', params: {...appParams, optional: ['timeout']}},
+  'mobile: queryAppState': {command: 'queryAppState', params: appParams},
+  'mobile: isAppInstalled': {command: 'isAppInstalled', params: appParams},
+  'mobile: hideKeyboard': {command: 'hideKeyboard'},
+  'mobile: isKeyboardShown': {command: 'isKeyboardShown'},
   'mobile: pinchOpenGesture': {command: 'mobilePinchOpenGesture', params: pinchParams},
   'mobile: pinchCloseGesture': {command: 'mobilePinchCloseGesture', params: pinchParams},
   'mobile: startRecordingScreen': {

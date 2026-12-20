@@ -22,6 +22,7 @@ import {
   durationOf,
   isElementMove,
   keyCommands,
+  textCommands,
   isTouchSource,
   parseTouchSteps,
   type Source,
@@ -46,7 +47,7 @@ import {DeviceDriver} from './device.js';
 import {hasNativeLaunchOptions, launch, type LaunchOptions} from './launch.js';
 import type {RecordingOptions} from './recording.js';
 import {ControlSocket, socketPath} from './socket.js';
-import {attribute, focusedWindow, locate, serialize, snapshot, type Item, type Tree} from './source.js';
+import {isEditor, attribute, focusedWindow, locate, serialize, snapshot, type Item, type Tree} from './source.js';
 import {findWeb, openBridge, webCommands, webStrategies} from './webview.js';
 
 export {parseTouch, type Source} from './actions.js';
@@ -57,7 +58,7 @@ type Gesture = number | {touch: Touch; refreshSteps?: Step[]};
 
 function identity({view, inList}: Item) {
   const values = [view.class, view.resourceId, view.id, view.testTag, view.virtualId, view.desc];
-  if (inList && view.class !== 'android.widget.EditText') {
+  if (inList && !isEditor(view.class)) {
     values.push(view.text);
   }
   return JSON.stringify(values);
@@ -531,7 +532,7 @@ export class ApkSimDriver extends DeviceDriver {
   async focusEditor(id: string) {
     const item = await this.current(id);
     const {view} = item;
-    if (!view.enabled || view.class !== 'android.widget.EditText') {
+    if (!view.enabled || !isEditor(view.class)) {
       throw new errors.ElementNotInteractableError();
     }
     if (!view.focused) {
@@ -556,13 +557,19 @@ export class ApkSimDriver extends DeviceDriver {
   async setValue(text: string | string[] | null, id: string) {
     const value = Array.isArray(text) ? text.join('') : text;
     if (this.context !== NATIVE_CONTEXT) {
+      if (value && /[\uE000-\uE05D]/u.test(value)) {
+        throw new errors.UnsupportedOperationError('WebView send keys supports literal text only');
+      }
       if (!(await this.webElement('value', id, value))) {
         throw new errors.ElementNotInteractableError();
       }
       return;
     }
+    const commands = textCommands(value ?? '');
     await this.focusEditor(id);
-    await this.command('input text ' + JSON.stringify(value));
+    for (const command of commands) {
+      await this.command(command);
+    }
   }
 
   async clear(id: string) {
@@ -642,7 +649,11 @@ export class ApkSimDriver extends DeviceDriver {
     const [source, second] = actions;
     if (actions.length === 1 && source.type === 'key') {
       for (const command of keyCommands(source.actions)) {
-        await this.command(command);
+        if (typeof command === 'number') {
+          await wait(command);
+        } else {
+          await this.command(command);
+        }
       }
       return;
     }
