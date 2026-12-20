@@ -75,13 +75,20 @@ public final class ApkSimWebView implements View.OnAttachStateChangeListener {
                 socket.getInputStream(), StandardCharsets.UTF_8));
         PrintWriter output = new PrintWriter(new OutputStreamWriter(
                 socket.getOutputStream(), StandardCharsets.UTF_8), true);
-        output.println(token);
+        // Protocol 2 supports per-request deadlines and timeout replies.
+        output.println(token + " 2");
         String line;
         while ((line = input.readLine()) != null) {
             // The prefix is also valid JavaScript for older helpers.
             int end = line.indexOf("*/");
-            long timeout = line.startsWith("/*") && end > 2
-                    ? Long.parseLong(line.substring(2, end)) : 30000;
+            long timeout = 30000;
+            if (line.startsWith("/*") && end > 2) {
+                try {
+                    timeout = Long.parseLong(line.substring(2, end));
+                } catch (NumberFormatException ignored) {
+                    // A malformed or overflowing deadline uses the default.
+                }
+            }
             String script = line;
             ArrayBlockingQueue<String> reply = new ArrayBlockingQueue<>(1);
             Runnable evaluate = () -> view.evaluateJavascript(script,

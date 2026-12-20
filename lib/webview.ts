@@ -18,6 +18,7 @@ import {
   ELEMENT_KEY,
   MAX_ELEMENT_REFERENCES,
   MAX_RESPONSE_BYTES,
+  WEBVIEW_PROTOCOL_VERSION,
   WEBVIEW_REPLY_GRACE_MS,
   WEBVIEW_SCRIPT_TIMEOUT_MS,
   WEBVIEW_HANDSHAKE_TIMEOUT_MS,
@@ -30,7 +31,7 @@ interface Peer {
 }
 
 /** Authenticate the current app WebView and route one request at a time. */
-export async function openBridge() {
+export async function openBridge(warn: (message: string) => void) {
   const name = (system.isMac() ? '/tmp/' : '') + 'apksim-' + randomUUID();
   const token = randomUUID();
   const clients = new Set<Socket>();
@@ -41,7 +42,12 @@ export async function openBridge() {
   const server = createServer((socket) => {
     clients.add(socket);
     socket.once('close', () => clients.delete(socket));
-    acceptPeer(socket, token, (peer) => {
+    acceptPeer(socket, token, (peer, legacy) => {
+      if (legacy) {
+        warn(
+          'Legacy WebView helper detected. Rebuild the test APK or runner APK to support script timeouts. The old helper can disconnect after 8 seconds.',
+        );
+      }
       peers.push(peer);
       socket.once('close', () => peers.splice(peers.indexOf(peer), 1));
     });
@@ -59,11 +65,7 @@ export async function openBridge() {
       }
       server.close();
     },
-    async run(
-      script: string | ((...args: never[]) => unknown),
-      args: unknown[] = [],
-      timeout: number | null = WEBVIEW_SCRIPT_TIMEOUT_MS,
-    ) {
+    async run(script: string | ((...args: never[]) => unknown), args: unknown[] = [], scriptTimeout?: number | null) {
       const current = activePeer();
       if (!current) {
         throw new errors.NoSuchContextError();
@@ -72,7 +74,10 @@ export async function openBridge() {
       const body = typeof script === 'function' ? 'return (' + script.toString() + ')(...arguments)' : script;
       const params = JSON.stringify([body, args, ELEMENT_KEY, MAX_ELEMENT_REFERENCES]);
       const js = '(' + evaluate.toString() + ')(...' + params + ')';
-      const line = await request(current, js, timeout);
+      // Only Execute Script supplies a deadline (including null for unlimited).
+      const Timeout = scriptTimeout === undefined ? errors.TimeoutError : errors.ScriptTimeoutError;
+      const timeout = scriptTimeout === undefined ? WEBVIEW_SCRIPT_TIMEOUT_MS : scriptTimeout;
+      const line = await request(current, js, timeout, Timeout);
       let reply;
       try {
         reply = JSON.parse(line);
@@ -83,7 +88,7 @@ export async function openBridge() {
         throw new errors.JavaScriptError('WebView evaluation failed');
       }
       if (reply.timeout) {
-        throw new errors.ScriptTimeoutError();
+        throw new Timeout();
       }
       if (reply.stale) {
         throw new errors.StaleElementReferenceError();
@@ -233,7 +238,8 @@ export const webCommands = {
 
 // Enforce the byte limit before decoding or buffering a whole line. Authentication
 // has an absolute deadline even when the peer keeps sending partial data.
-function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer) => void) {
+function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer, legacy: boolean) => void) {
+  const handshake = token + ' ' + WEBVIEW_PROTOCOL_VERSION;
   const peer: Peer = {socket};
   const deadline = setTimeout(() => socket.destroy(), WEBVIEW_HANDSHAKE_TIMEOUT_MS);
   const chunks: Buffer[] = [];
@@ -247,7 +253,7 @@ function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer) =
   socket.on('data', (chunk: Buffer) => {
     size += chunk.length;
     const end = chunk.indexOf(10);
-    const unexpected = ready ? !peer.pending : size > token.length + 1;
+    const unexpected = ready ? !peer.pending : size > handshake.length + 1;
     if (unexpected || (end >= 0 && end !== chunk.length - 1)) {
       socket.destroy();
       return;
@@ -270,13 +276,13 @@ function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer) =
     const line = Buffer.concat(chunks, size).toString('utf8', 0, size - 1);
     chunks.length = size = 0;
     if (!ready) {
-      if (line !== token) {
+      if (line !== handshake && line !== token) {
         socket.destroy();
         return;
       }
       clearTimeout(deadline);
       ready = true;
-      authenticated(peer);
+      authenticated(peer, line === token);
     } else {
       peer.pending?.resolve(line);
       peer.pending = undefined;
@@ -284,7 +290,7 @@ function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer) =
   });
 }
 
-async function request(peer: Peer, script: string, timeout: number | null) {
+async function request(peer: Peer, script: string, timeout: number | null, Timeout: new () => Error) {
   if (peer.pending) {
     throw new errors.UnknownError('WebView command already in progress');
   }
@@ -295,7 +301,7 @@ async function request(peer: Peer, script: string, timeout: number | null) {
       ? undefined
       : setTimeout(
           () => {
-            peer.pending?.reject(new errors.ScriptTimeoutError());
+            peer.pending?.reject(new Timeout());
             peer.socket.destroy();
           },
           Math.min(timeout + WEBVIEW_REPLY_GRACE_MS, 2 ** 31 - 1),

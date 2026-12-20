@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 
 import {ApkSim, ApkSimEnvironmentError} from '@appium/apksim';
+import {errors} from 'appium/driver.js';
 
 import {launch, launchFailure} from '../lib/launch.js';
 
@@ -95,18 +96,31 @@ console.error('launcher exited');
   );
 }
 
-test('keeps the launch diagnostic when stopping the runner also fails', async (t) => {
-  t.mock.method(ApkSim, 'create', async () => ({
-    startInstrumentation: async () => ({
-      process: {isRunning: false},
-      exited: Promise.resolve({code: 23, signal: null}),
-      stop: async () => {
-        throw new ApkSimEnvironmentError('cannot stop runner');
-      },
-    }),
-  }));
-  await assert.rejects(
-    launch({apksimInstance: 'failed-runner', appPackage: 'demo', apksimWebViewRunner: true}, {}, () => false),
-    {name: 'ApkSimCommandError', message: /exit code 23.*cleanup failed.*cannot stop runner/},
-  );
-});
+for (const running of [true, false]) {
+  test('preserves the launch ' + (running ? 'timeout' : 'exit code') + ' when cleanup fails', async (t) => {
+    const cleanup = new ApkSimEnvironmentError('cannot stop runner');
+    const timeout = new errors.TimeoutError('Launch timed out');
+    t.mock.method(ApkSim, 'create', async () => ({
+      startInstrumentation: async () => ({
+        process: {isRunning: running},
+        exited: Promise.resolve({code: 23, signal: null}),
+        stop: async () => {
+          throw cleanup;
+        },
+      }),
+    }));
+    await assert.rejects(
+      launch({apksimInstance: 'failed-runner', appPackage: 'demo', apksimWebViewRunner: true}, {}, () => {
+        throw timeout;
+      }),
+      running
+        ? {name: 'TimeoutError', cause: cleanup}
+        : {
+            name: 'ApkSimCommandError',
+            exitCode: 23,
+            message: /exit code 23/,
+            cause: cleanup,
+          },
+    );
+  });
+}

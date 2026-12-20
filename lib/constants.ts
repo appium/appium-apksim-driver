@@ -35,6 +35,7 @@ export const SOCKET_MAX_AGE_MS = 40;
 export const SOCKET_TIMEOUT_MS = 10000;
 export const WEBVIEW_REPLY_GRACE_MS = 1000;
 export const WEBVIEW_SCRIPT_TIMEOUT_MS = 30000;
+export const WEBVIEW_PROTOCOL_VERSION = '2';
 export const WEBVIEW_HANDSHAKE_TIMEOUT_MS = 3000;
 export const CLI_TIMEOUT_MS = 30000;
 export const LAUNCH_TIMEOUT_MS = 45000;

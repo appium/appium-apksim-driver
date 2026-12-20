@@ -11,7 +11,7 @@ Export `DROIDSIM_WEBVIEW=1` **before** starting the managed Appium server.
 Run the following commands from the repository root.
 
 **Rebuild the test APK containing the helper or the separate runner APK
-before using this driver.** An older helper can lose its only connection
+before using this driver.** The driver logs a warning when it authenticates an older helper. That helper can lose its only connection
 after a timeout, leaving the web context unavailable or ending instrumentation.
 In runner mode the target app itself needs no changes.
 
@@ -19,7 +19,8 @@ In runner mode the target app itself needs no changes.
 
 The session's `script` timeout applies only to Execute Script. Set it to
 `null` to disable the script deadline. Internal commands such as finding
-elements, clicking and reading page source have a separate 30-second timeout.
+elements, clicking and reading page source have a separate 30-second timeout. They return the WebDriver `timeout` error.
+Only Execute Script returns `script timeout`.
 
 A timeout discards the late reply. It **does not guarantee cancellation**.
 The helper can remove a task still queued on the Android UI thread. Once

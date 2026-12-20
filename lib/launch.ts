@@ -285,9 +285,9 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
       await run.stop();
     } catch (cleanup) {
       // A failed process-group signal must not hide why startup failed.
-      throw new ApkSimCommandError(command, `${err}; cleanup failed: ${cleanup}`, {
-        cause: new AggregateError([err, cleanup]),
-      });
+      if (err instanceof Error) {
+        err.cause = err.cause == null ? cleanup : new AggregateError([err.cause, cleanup]);
+      }
     }
     throw err;
   }

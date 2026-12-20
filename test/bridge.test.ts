@@ -5,30 +5,31 @@ import {connect} from 'node:net';
 import {test, type TestContext} from 'node:test';
 import {setTimeout as wait} from 'node:timers/promises';
 
-import {MAX_RESPONSE_BYTES, WEBVIEW_SCRIPT_TIMEOUT_MS} from '../lib/constants.js';
+import {MAX_RESPONSE_BYTES, WEBVIEW_SCRIPT_TIMEOUT_MS, WEBVIEW_REPLY_GRACE_MS} from '../lib/constants.js';
 import {openBridge} from '../lib/webview.js';
 
 const unix = {skip: process.platform === 'win32', timeout: 15000};
 
 async function setup(t: TestContext) {
-  const bridge = await openBridge();
+  const warnings: string[] = [];
+  const bridge = await openBridge((message) => warnings.push(message));
   t.after(() => bridge.close());
   const {APKSIM_WEB_SOCKET: name, APKSIM_WEB_TOKEN: token} = bridge.env;
   const path = process.platform === 'darwin' ? name : '\0' + name;
   const attach = async () => {
     const socket = connect(path);
-    socket.write(token + '\n');
+    socket.write(token + ' 2\n');
     while (!bridge.connected) {
       await wait(10, undefined, {signal: t.signal});
     }
     return socket;
   };
-  return {bridge, attach, path, token};
+  return {bridge, attach, path, token, warnings};
 }
 
 test('WebView authentication accepts a split token and rejects invalid peers', unix, async (t) => {
-  const {bridge, path, token} = await setup(t);
-  for (const invalid of ['invalid\n', 'x'.repeat(100)]) {
+  const {bridge, path, token, warnings} = await setup(t);
+  for (const invalid of [token + ' 3\n', 'invalid\n', 'x'.repeat(100)]) {
     const peer = connect(path);
     peer.write(invalid);
     await once(peer, 'close');
@@ -42,6 +43,8 @@ test('WebView authentication accepts a split token and rejects invalid peers', u
   while (!bridge.connected) {
     await wait(10, undefined, {signal: t.signal});
   }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Legacy WebView helper.*Rebuild/);
   const pending = assert.rejects(bridge.run('pending'), {name: 'NoSuchContextError'});
   bridge.close();
   await pending;
@@ -73,7 +76,9 @@ test('a reported timeout preserves the connection, a silent transport closes it'
     assert.ok(String(data).startsWith('/*' + WEBVIEW_SCRIPT_TIMEOUT_MS + '*/'));
     helper.write('{"timeout":true}\n');
   });
-  await assert.rejects(bridge.run('slow'), {name: 'ScriptTimeoutError'});
+  await assert.rejects(bridge.run('slow'), {name: 'TimeoutError'});
+  helper.once('data', () => helper.write('{"timeout":true}\n'));
+  await assert.rejects(bridge.run('slow', [], WEBVIEW_SCRIPT_TIMEOUT_MS), {name: 'ScriptTimeoutError'});
   helper.once('data', () => helper.write('{"value":"ok"}\n'));
   assert.equal(await bridge.run('return "ok"'), 'ok');
   const request = once(helper, 'data');
@@ -82,6 +87,18 @@ test('a reported timeout preserves the connection, a silent transport closes it'
   assert.ok(String(packet).startsWith('/*10*/'));
   await silent;
   assert.equal(bridge.connected, false);
+});
+
+test('a silent internal command reports a command timeout', unix, async (t) => {
+  const {bridge, attach, warnings} = await setup(t);
+  const helper = await attach();
+  assert.deepEqual(warnings, []);
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const pending = assert.rejects(bridge.run('return document.title'), {name: 'TimeoutError'});
+  t.mock.timers.tick(WEBVIEW_SCRIPT_TIMEOUT_MS + WEBVIEW_REPLY_GRACE_MS);
+  await pending;
+  assert.equal(bridge.connected, false);
+  helper.destroy();
 });
 
 test('an unlimited script still rejects when the WebView detaches', unix, async (t) => {
