@@ -346,13 +346,21 @@ test('validates WebdriverIO grouped keys and pauses before input', async () => {
   };
   const actions = [
     {type: 'keyDown', value: 'a'},
+    {type: 'keyDown', value: 'a'},
     {type: 'keyDown', value: '\uE007'},
     {type: 'pause', duration: 10},
+    {type: 'keyUp', value: 'a'},
     {type: 'keyUp', value: 'a'},
     {type: 'keyUp', value: '\uE007'},
   ];
   await assert.rejects(driver.performActions([{type: 'key', actions: actions.slice(0, -1)}]));
   assert.deepEqual(calls, []);
   await driver.performActions([{type: 'key', actions}]);
-  assert.deepEqual(calls, ['input text "a"', 'input key ENTER']);
+  assert.deepEqual(calls, ['input text "a"', 'input text "a"', 'input key ENTER']);
+});
+
+test('WebView rejects mixed special keys before sending any text', async () => {
+  const driver = new ApkSimDriver();
+  driver.context = 'WEBVIEW_demo';
+  await assert.rejects(driver.setValue(['hello', '\uE007'], 'field'), {name: 'UnsupportedOperationError'});
 });

@@ -88,17 +88,17 @@ Page source and locators use the focused window by default. Set
 `enableMultiWindows` to `true` via Appium settings to include background
 windows. Back, active element and element name are supported.
 
-Use `mobile: activateApp`, `mobile: terminateApp`, `mobile: queryAppState` and
-`mobile: isAppInstalled` with `appId`. Termination waits for the managed process to
-exit and ignores the optional UA2 timeout. `mobile: hideKeyboard` and
-`mobile: isKeyboardShown` take no arguments.
-
 The `mobile: getCurrentPackage` and `mobile: getCurrentActivity` commands infer
 the component from the window title when available. Activities in the current
 package use a leading dot, such as `.activities.MainActivity`. Other activities
 keep their full class name.
 
 ## Device commands
+
+Use `mobile: activateApp`, `mobile: terminateApp`, `mobile: queryAppState` and
+`mobile: isAppInstalled` with `appId`. Termination waits for the managed process to
+exit and ignores the optional UA2 timeout. `mobile: hideKeyboard` and
+`mobile: isKeyboardShown` take no arguments.
 
 Orientation and window resizing use the simulator display. Resizing requires
 both dimensions (1–4096 px) with the window at the origin. Keyboard visibility

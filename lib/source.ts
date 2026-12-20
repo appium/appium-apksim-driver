@@ -80,13 +80,13 @@ function clipped(bounds?: number[], parent?: number[]) {
   ];
 }
 
-// Custom RecyclerView subclasses also recycle rows. Never identify a
-// different row by the same path and resource ID after a scroll.
 /** ApkSim reports the concrete widget class, including AppCompat and Material editors. */
 export function isEditor(cls: string) {
   return cls.endsWith('EditText') || cls.endsWith('AutoCompleteTextView');
 }
 
+// Custom RecyclerView subclasses also recycle rows. Never identify a
+// different row by the same path and resource ID after a scroll.
 function isList(cls: string) {
   return cls.endsWith('ListView') || cls.endsWith('RecyclerView') || cls.endsWith('GridView');
 }
