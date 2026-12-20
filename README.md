@@ -17,7 +17,7 @@ APK and client on a dedicated host. The simulator runs app code on that host.
 | --- | --- |
 | Host | Linux x64, macOS arm64 (Apple silicon), or Linux x64 inside WSL 2 |
 | Node.js | 22.22.2+ on 22.x, 24.15+ on 24.x, or 26+. CI uses Node.js 24. |
-| Appium | 4.1.0 or later in the 4.x series. The checkout includes Appium as a development dependency. |
+| Appium | 4.0.0 or later in the 4.x series. The checkout includes Appium as a development dependency. |
 | [Android CLI](https://developer.android.com/tools/agents/android-cli/download) | Install a build with the experimental ApkSim command. CI uses 1.1.17205650. |
 
 On macOS use native arm64 Node.js. Check that `node -p "process.platform + ' ' + process.arch"`

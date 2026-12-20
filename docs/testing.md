@@ -160,7 +160,7 @@ after `terminateApp` leaves the previous clip available. CI also [compares Compo
 
 | Host | Driver and coverage |
 | --- | --- |
-| Ubuntu 24.04 x64 | ApkSim on Appium 4.1.0, hybrid and instrumentation WebView tests, headless and Xvfb recording |
+| Ubuntu 24.04 x64 | ApkSim on the minimum supported Appium (4.0.0), hybrid and instrumentation WebView tests, headless and Xvfb recording |
 | macOS 15 arm64 | Same ApkSim tests with headless recording and ScreenCaptureKit when permission is available |
 | Windows Server 2025 x64 with WSL 2 | Ubuntu 24.04 x64, same ApkSim tests with headless recording only |
 | Ubuntu 24.04 x64 with API 35 Android Emulator | UiAutomator2 7.0.0 on Appium 3.4.2, shared Ruby tests and recording benchmark |
