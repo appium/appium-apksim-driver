@@ -29,91 +29,21 @@ interface Peer {
   pending?: Pending;
 }
 
-// Enforce the byte limit before decoding or buffering a whole line. Authentication
-// has an absolute deadline even when the peer keeps sending partial data.
-function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer) => void) {
-  const peer: Peer = {socket};
-  const deadline = setTimeout(() => socket.destroy(), WEBVIEW_HANDSHAKE_TIMEOUT_MS);
-  const chunks: Buffer[] = [];
-  let size = 0;
-  let ready = false;
-  socket.on('error', () => socket.destroy());
-  socket.once('close', () => {
-    clearTimeout(deadline);
-    peer.pending?.reject(new errors.NoSuchContextError());
-  });
-  socket.on('data', (chunk: Buffer) => {
-    size += chunk.length;
-    const end = chunk.indexOf(10);
-    if (size > (ready ? MAX_RESPONSE_BYTES : token.length + 1) || (end >= 0 && end !== chunk.length - 1)) {
-      socket.destroy();
-      return;
-    }
-    chunks.push(chunk);
-    if (end < 0) {
-      return;
-    }
-    const line = Buffer.concat(chunks, size).toString('utf8', 0, size - 1);
-    chunks.length = size = 0;
-    if (!ready) {
-      if (line !== token) {
-        socket.destroy();
-        return;
-      }
-      clearTimeout(deadline);
-      ready = true;
-      authenticated(peer);
-    } else if (peer.pending) {
-      peer.pending.resolve(line);
-      peer.pending = undefined;
-    } else {
-      socket.destroy();
-    }
-  });
-}
-
-async function request(peer: Peer, script: string, timeout: number) {
-  if (peer.pending) {
-    throw new errors.UnknownError('WebView command already in progress');
-  }
-  // Give the helper time to report a script timeout. A silent transport must
-  // close because this protocol cannot correlate a late reply to its request.
-  const timer = setTimeout(
-    () => {
-      peer.pending?.reject(new errors.ScriptTimeoutError());
-      peer.socket.destroy();
-    },
-    Math.min(timeout + WEBVIEW_REPLY_GRACE_MS, 2 ** 31 - 1),
-  );
-  try {
-    return await new Promise<string>((resolve, reject) => {
-      peer.pending = {resolve, reject};
-      peer.socket.write('/*' + timeout + '*/' + script.replaceAll('\n', ' ') + '\n');
-    });
-  } finally {
-    clearTimeout(timer);
-    peer.pending = undefined;
-  }
-}
-
 /** Authenticate the current app WebView and route one request at a time. */
 export async function openBridge() {
   const name = (system.isMac() ? '/tmp/' : '') + 'apksim-' + randomUUID();
   const token = randomUUID();
   const clients = new Set<Socket>();
-  let current: Peer | undefined;
+  // A second Activity can cover the first without detaching its WebView.
+  // Keep authenticated peers in attachment order so Back restores the first.
+  const peers: Peer[] = [];
+  const activePeer = () => peers.findLast(({socket}) => !socket.destroyed);
   const server = createServer((socket) => {
     clients.add(socket);
-    socket.once('close', () => {
-      clients.delete(socket);
-      if (current?.socket === socket) {
-        current = undefined;
-      }
-    });
+    socket.once('close', () => clients.delete(socket));
     acceptPeer(socket, token, (peer) => {
-      // A recreated Activity may attach before the old WebView disconnects.
-      current?.socket.destroy();
-      current = peer;
+      peers.push(peer);
+      socket.once('close', () => peers.splice(peers.indexOf(peer), 1));
     });
   });
   server.listen(name.startsWith('/') ? name : '\0' + name);
@@ -121,7 +51,7 @@ export async function openBridge() {
   return {
     env: {APKSIM_WEB_SOCKET: name, APKSIM_WEB_TOKEN: token},
     get connected() {
-      return !!current && !current.socket.destroyed;
+      return !!activePeer();
     },
     close() {
       for (const socket of clients) {
@@ -129,15 +59,20 @@ export async function openBridge() {
       }
       server.close();
     },
-    async run(script: string | ((...args: never[]) => unknown), args: unknown[] = [], timeout?: number | null) {
-      if (!current || current.socket.destroyed) {
+    async run(
+      script: string | ((...args: never[]) => unknown),
+      args: unknown[] = [],
+      timeout: number | null = WEBVIEW_SCRIPT_TIMEOUT_MS,
+    ) {
+      const current = activePeer();
+      if (!current) {
         throw new errors.NoSuchContextError();
       }
 
       const body = typeof script === 'function' ? 'return (' + script.toString() + ')(...arguments)' : script;
       const params = JSON.stringify([body, args, ELEMENT_KEY, MAX_ELEMENT_REFERENCES]);
       const js = '(' + evaluate.toString() + ')(...' + params + ')';
-      const line = await request(current, js, timeout ?? WEBVIEW_SCRIPT_TIMEOUT_MS);
+      const line = await request(current, js, timeout);
       let reply;
       try {
         reply = JSON.parse(line);
@@ -249,13 +184,20 @@ export async function findWeb(
   if (!Object.hasOwn(selectors, strategy)) {
     throw new errors.InvalidSelectorError(strategy);
   }
-  try {
-    return await bridge.run(selectors[strategy], [selector, parent]);
-  } catch (err) {
-    if (err instanceof errors.JavaScriptError) {
-      throw new errors.InvalidSelectorError(err.message);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await bridge.run(selectors[strategy], [selector, parent]);
+    } catch (err) {
+      // Back can detach the top WebView during a lookup. Only retry this
+      // read on the surviving connection, never replay clicks or scripts.
+      if (attempt === 0 && err instanceof errors.NoSuchContextError && bridge.connected) {
+        continue;
+      }
+      if (err instanceof errors.JavaScriptError) {
+        throw new errors.InvalidSelectorError(err.message);
+      }
+      throw err;
     }
-    throw err;
   }
 }
 
@@ -288,3 +230,83 @@ export const webCommands = {
     return true;
   },
 };
+
+// Enforce the byte limit before decoding or buffering a whole line. Authentication
+// has an absolute deadline even when the peer keeps sending partial data.
+function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer) => void) {
+  const peer: Peer = {socket};
+  const deadline = setTimeout(() => socket.destroy(), WEBVIEW_HANDSHAKE_TIMEOUT_MS);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let ready = false;
+  socket.on('error', () => socket.destroy());
+  socket.once('close', () => {
+    clearTimeout(deadline);
+    peer.pending?.reject(new errors.NoSuchContextError());
+  });
+  socket.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    const end = chunk.indexOf(10);
+    const unexpected = ready ? !peer.pending : size > token.length + 1;
+    if (unexpected || (end >= 0 && end !== chunk.length - 1)) {
+      socket.destroy();
+      return;
+    }
+    // Drain an oversized reply through its newline before allowing another
+    // command. Closing this socket would end the instrumentation session.
+    if (size > MAX_RESPONSE_BYTES) {
+      chunks.length = 0;
+      if (end >= 0) {
+        peer.pending?.reject(new errors.UnknownError('WebView reply exceeds ' + MAX_RESPONSE_BYTES + ' bytes'));
+        peer.pending = undefined;
+        size = 0;
+      }
+      return;
+    }
+    chunks.push(chunk);
+    if (end < 0) {
+      return;
+    }
+    const line = Buffer.concat(chunks, size).toString('utf8', 0, size - 1);
+    chunks.length = size = 0;
+    if (!ready) {
+      if (line !== token) {
+        socket.destroy();
+        return;
+      }
+      clearTimeout(deadline);
+      ready = true;
+      authenticated(peer);
+    } else {
+      peer.pending?.resolve(line);
+      peer.pending = undefined;
+    }
+  });
+}
+
+async function request(peer: Peer, script: string, timeout: number | null) {
+  if (peer.pending) {
+    throw new errors.UnknownError('WebView command already in progress');
+  }
+  // Give the helper time to report a script timeout. A silent transport must
+  // close because this protocol cannot correlate a late reply to its request.
+  const timer =
+    timeout === null
+      ? undefined
+      : setTimeout(
+          () => {
+            peer.pending?.reject(new errors.ScriptTimeoutError());
+            peer.socket.destroy();
+          },
+          Math.min(timeout + WEBVIEW_REPLY_GRACE_MS, 2 ** 31 - 1),
+        );
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      peer.pending = {resolve, reject};
+      peer.socket.write('/*' + (timeout ?? -1) + '*/' + script.replaceAll('\n', ' ') + '\n');
+    });
+  } finally {
+    clearTimeout(timer);
+    peer.pending = undefined;
+  }
+}
