@@ -159,7 +159,7 @@ export class ApkSimDriver extends DeviceDriver {
   }
 
   override async deleteSession(id?: string) {
-    await this.recorder.stop({}, true).catch((err) => this.log.warn(String(err)));
+    await this.recorder.discard();
     this.closeControl();
     this.bridge?.close();
     this.bridge = undefined;

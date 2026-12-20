@@ -209,7 +209,18 @@ Start recording while the app is running. After `terminateApp`, call
 `mobile: stopRecordingScreen` to retrieve the clip before deleting the
 session. If you need another recording, activate the app first.
 Use a JSON boolean for `forceRestart`. Setting it to true discards the
-previous clip when restarting.
+previous clip when restarting. Otherwise, a restart finishes the previous
+upload or Base64 conversion before the new `timeLimit` begins. Nothing is
+recorded during that interval.
+
+If delivery fails, call `mobile: stopRecordingScreen` without `remotePath`
+to retrieve the finalized clip. You can also recover a Base64 clip if the
+replacement fails to start. A successful upload consumes the clip even
+if startup then fails. Check the destination for the uploaded file.
+
+If the encoder fails, the incomplete clip is discarded. You can start
+again normally. During app termination or activation the driver only logs
+the failure. Stopping afterward returns an empty string.
 
 Headless ApkSim targets 2 fps. For smoother capture set `APKSIM_WINDOW=1`
 in the example. See [platform requirements, limitations and timings](architecture.md#screen-recording-options).

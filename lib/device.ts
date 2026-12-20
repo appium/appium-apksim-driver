@@ -27,7 +27,7 @@ import {focusedWindow, type Item, type Tree} from './source.js';
 
 export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAINTS> {
   override desiredCapConstraints = CAPABILITY_CONSTRAINTS;
-  protected readonly recorder = new ScreenRecorder();
+  protected readonly recorder = new ScreenRecorder((message) => this.log.warn(message));
   protected control?: ControlSocket;
   process?: Awaited<ReturnType<typeof launch>>;
   packageName?: string;
@@ -270,7 +270,7 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     if (activate === running) {
       return false;
     }
-    // A failed encoder must not block app recovery. stopRecordingScreen still reports the error.
+    // A failed encoder must not block app recovery.
     await this.recorder.finish().catch((err) => this.log.warn(String(err)));
     this.closeControl();
     this.resetElements();
