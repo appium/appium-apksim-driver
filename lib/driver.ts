@@ -22,7 +22,8 @@ import {
   durationOf,
   isElementMove,
   keyCommands,
-  parseTouch,
+  isTouchSource,
+  parseTouchSteps,
   type Source,
   type Step,
   type Touch,
@@ -231,11 +232,6 @@ export class ApkSimDriver extends DeviceDriver {
 
   async getUrl() {
     return this.execute('return location.href');
-  }
-
-  async getWindowRect() {
-    const {width, height} = JSON.parse((await this.command('display')).toString());
-    return {x: 0, y: 0, width, height};
   }
 
   async getPageSource() {
@@ -520,7 +516,7 @@ export class ApkSimDriver extends DeviceDriver {
       throw new errors.InvalidArgumentError('Expected a non-empty elementId');
     const area =
       elementId == null ? {x: left, y: top, width, height} : this.elementRect(await this.current(elementId));
-    const display = JSON.parse((await this.command('display')).toString());
+    const display = await this.readDisplay();
     // UA2 defaults to 1000 density-independent pixels per second.
     const pinch = areaPinch(open, area, percent, speed ?? (1000 * display.densityDpi) / 160);
     await this.sendPinch(pinch, display);
@@ -532,14 +528,14 @@ export class ApkSimDriver extends DeviceDriver {
     const hasOrigins = left.some(isElementMove) || right.some(isElementMove);
     const resolve = async () => {
       const tree = hasOrigins ? await this.tree() : undefined;
-      const a = this.resolveTouch(first, left, tree);
-      const b = this.resolveTouch(second, right, tree);
+      const a = this.resolveTouch(left, tree);
+      const b = this.resolveTouch(right, tree);
       return {pinch: pinchFromTouches(a, b), delay: Math.max(a.start.duration, b.start.duration)};
     };
     const {pinch, delay} = await resolve();
     if (delay) await wait(delay);
     const current = delay && hasOrigins ? (await resolve()).pinch : pinch;
-    await this.sendPinch(current, await this.getWindowRect());
+    await this.sendPinch(current, await this.readDisplay());
   }
 
   private async sendPinch(
@@ -563,6 +559,12 @@ export class ApkSimDriver extends DeviceDriver {
     )
       throw new errors.InvalidArgumentError('Expected valid input sources');
     const [source, second] = actions;
+    if (actions.length === 1 && source.type === 'key') {
+      for (const command of keyCommands(source.actions)) await this.command(command);
+      return;
+    }
+    if (!actions.every(isTouchSource))
+      throw new errors.InvalidArgumentError('Expected a touch or key source');
     if (actions.length > 1) {
       if (
         actions.length !== 2 ||
@@ -573,12 +575,6 @@ export class ApkSimDriver extends DeviceDriver {
         throw new errors.InvalidArgumentError('Expected two distinct touch source IDs for a pinch');
       return this.pinchActions(source, second);
     }
-    if (source.type === 'key') {
-      for (const command of keyCommands(source.actions)) await this.command(command);
-      return;
-    }
-    if (source.type !== 'pointer' || source.parameters?.pointerType !== 'touch' || !source.actions.length)
-      throw new errors.InvalidArgumentError('Expected a touch or key source');
 
     const gestures = await this.prepareGestures(source);
     for (const gesture of gestures) {
@@ -587,7 +583,7 @@ export class ApkSimDriver extends DeviceDriver {
         continue;
       }
       const {touch, refreshSteps} = gesture;
-      const resolved = refreshSteps ? this.resolveTouch(source, refreshSteps, await this.tree()) : touch;
+      const resolved = refreshSteps ? this.resolveTouch(refreshSteps, await this.tree()) : touch;
       await this.touch(resolved);
     }
   }
@@ -605,7 +601,7 @@ export class ApkSimDriver extends DeviceDriver {
       }
       steps.push(step);
       if (step.type === 'pointerUp') {
-        const touch = this.resolveTouch(source, steps, tree);
+        const touch = this.resolveTouch(steps, tree);
         // The initial move happens before pointerDown. Wait before refreshing element bounds.
         if (touch.start.duration) gestures.push(touch.start.duration);
         const refreshSteps = gestures.length > 0 && steps.some(isElementMove) ? steps : undefined;
@@ -617,26 +613,23 @@ export class ApkSimDriver extends DeviceDriver {
     return gestures;
   }
 
-  private resolveTouch(source: Source, steps: Step[], tree: Tree | undefined) {
-    const actions = [];
-    for (const step of steps) {
-      if (!tree || !isElementMove(step)) {
-        actions.push(step);
-        continue;
-      }
+  private resolveTouch(steps: Step[], tree: Tree | undefined) {
+    if (!tree) return parseTouchSteps(steps);
+    const actions = steps.map((step) => {
+      if (!isElementMove(step)) return step;
       const {x = 0, y = 0} = step;
       if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) {
         throw new errors.InvalidArgumentError('Expected integer offsets from the element center');
       }
       const rect = this.elementRect(this.resolve(tree, step.origin[ELEMENT_KEY]));
-      actions.push({
+      return {
         ...step,
         origin: 'viewport',
         x: Math.floor(rect.x + rect.width / 2) + x,
         y: Math.floor(rect.y + rect.height / 2) + y,
-      });
-    }
-    return parseTouch([{...source, actions}]);
+      };
+    });
+    return parseTouchSteps(actions);
   }
 
   async touch({start, path}: Touch) {

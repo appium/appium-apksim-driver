@@ -50,7 +50,6 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
 
   abstract command(line: string): Promise<Buffer>;
   abstract tree(): Promise<Tree>;
-  abstract getWindowRect(): Promise<{x: number; y: number; width: number; height: number}>;
   abstract back(): Promise<void>;
   abstract getCurrentPackage(): Promise<string>;
   abstract setContext(name: string): Promise<void>;
@@ -73,17 +72,26 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     throw new errors.UnknownError('No focused window after configuration change');
   }
 
+  protected async readDisplay() {
+    const {width, height, rotation, densityDpi} = JSON.parse((await this.command('display')).toString());
+    return {width, height, rotation, densityDpi, orientation: width > height ? 'LANDSCAPE' : 'PORTRAIT'};
+  }
+
+  async getWindowRect() {
+    const {width, height} = await this.readDisplay();
+    return {x: 0, y: 0, width, height};
+  }
+
   async getOrientation() {
-    const {width, height} = await this.getWindowRect();
-    return width > height ? 'LANDSCAPE' : 'PORTRAIT';
+    return (await this.readDisplay()).orientation;
   }
 
   async setOrientation(value: string) {
     const target = String(value).toUpperCase();
     if (!['PORTRAIT', 'LANDSCAPE'].includes(target))
       throw new errors.InvalidArgumentError('Invalid orientation');
-    if ((await this.getOrientation()) === target) return;
-    const {rotation} = JSON.parse((await this.command('display')).toString());
+    const {rotation, orientation} = await this.readDisplay();
+    if (orientation === target) return;
     await this.command(rotation % 180 ? 'rotate 0' : 'rotate 90');
     await this.waitForWindow();
     if ((await this.getOrientation()) !== target)

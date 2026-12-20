@@ -38,6 +38,34 @@ test('IME hide uses Escape only while requested and never sends Back', async () 
   );
 });
 
+for (const [target, angle] of [
+  ['LANDSCAPE', 90],
+  ['PORTRAIT', 0],
+] as const) {
+  test(`rotates to ${target} using one display read before and one after`, async () => {
+    const portrait = {width: 400, height: 800, rotation: 0};
+    const landscape = {width: 800, height: 400, rotation: 90};
+    const replies = {display: angle ? portrait : landscape};
+    const {driver, commands} = simulator(replies);
+    driver.waitForWindow = async () => {
+      replies.display = angle ? landscape : portrait;
+    };
+    await driver.setOrientation(target);
+    assert.deepEqual(commands, ['display', 'rotate ' + angle, 'display']);
+    commands.length = 0;
+    await driver.setOrientation(target);
+    assert.deepEqual(commands, ['display']);
+  });
+}
+
+test('reports a profile that ignored rotation', async () => {
+  const {driver} = simulator({
+    display: {width: 400, height: 800, rotation: 0},
+    'dump-views': {windows: [{hasWindowFocus: true, root: {class: 'TextView'}}]},
+  });
+  await assert.rejects(driver.setOrientation('landscape'), {name: 'UnsupportedOperationError'});
+});
+
 test('rejects unsupported geometry before issuing a command', async () => {
   const {driver, commands} = simulator();
   await assert.rejects(driver.setWindowRect(2, 0, 500, 600));

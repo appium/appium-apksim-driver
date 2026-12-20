@@ -71,21 +71,21 @@ function moveTo(step: Step, previous?: Point): Point {
   return {x: left, y: top, duration: durationOf(step)};
 }
 
-/** Resolve relative moves and validate the entire gesture before sending a touch. */
+export function isTouchSource(source: Source) {
+  return source?.type === 'pointer' && source.parameters?.pointerType === 'touch' && !!source.actions?.length;
+}
+
 export function parseTouch(actions: Source[]): Touch {
-  const [source] = actions;
-  const steps = source?.actions ?? [];
+  if (actions.length !== 1 || !isTouchSource(actions[0]))
+    throw new errors.InvalidArgumentError('Expected one complete touch gesture');
+  return parseTouchSteps(actions[0].actions);
+}
+
+/** Resolve relative moves and validate the entire gesture before sending a touch. */
+export function parseTouchSteps(steps: Step[]): Touch {
   const [first, down] = steps;
   const up = steps.at(-1);
-  if (
-    actions.length !== 1 ||
-    source?.type !== 'pointer' ||
-    source.parameters?.pointerType !== 'touch' ||
-    down?.type !== 'pointerDown' ||
-    down.button !== 0 ||
-    up?.type !== 'pointerUp' ||
-    up.button !== 0
-  )
+  if (down?.type !== 'pointerDown' || down.button !== 0 || up?.type !== 'pointerUp' || up.button !== 0)
     throw new errors.InvalidArgumentError('Expected one complete touch gesture');
   const start = moveTo(first);
   const path: Touch['path'] = [];
@@ -105,7 +105,7 @@ export function parseTouch(actions: Source[]): Touch {
 export function pinchSteps({actions}: Source) {
   let end = actions.length;
   while (end && actions[end - 1].type === 'pause' && durationOf(actions[end - 1]) === 0) end--;
-  return actions.slice(0, end);
+  return end === actions.length ? actions : actions.slice(0, end);
 }
 
 // ApkSim moves both fingers horizontally about a fixed, integer center.

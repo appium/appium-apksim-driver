@@ -52,6 +52,15 @@ function finger(id: string, start: number, end: number, y = 300, duration = 400)
   };
 }
 
+test('rejects a non-touch source before resolving any element origins', async () => {
+  const {driver, sent} = fixture();
+  const left = finger('a', 200, 100);
+  left.actions[0].origin = {[ELEMENT_KEY]: 'unknown'};
+  const mouse = {...finger('b', 400, 500), parameters: {pointerType: 'mouse'}};
+  await assert.rejects(driver.performActions([left, mouse]), {name: 'InvalidArgumentError'});
+  assert.deepEqual(sent, []);
+});
+
 test('matches reversed finger order, element offsets, relative moves and Selenium padding', async () => {
   const {driver, sent} = fixture();
   const left = finger('left', 100, 250);
