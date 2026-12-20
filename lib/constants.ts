@@ -39,6 +39,7 @@ export const LAUNCH_TIMEOUT_MS = 45000;
 export const LAUNCH_COMMAND_TIMEOUT_MS = 1500;
 export const DEFAULT_APP_WAIT_MS = 20000;
 export const EDITOR_FOCUS_TIMEOUT_MS = 4000;
+export const KEYBOARD_HIDE_TIMEOUT_MS = 500;
 export const POLL_INTERVAL_MS = 100;
 
 export const CAPABILITY_CONSTRAINTS = {

@@ -38,6 +38,20 @@ test('IME hide uses Escape only while requested and never sends Back', async () 
   );
 });
 
+for (const hidesOnTab of [true, false]) {
+  test('IME still visible after Escape, Tab ' + (hidesOnTab ? 'dismisses it' : 'fails'), async () => {
+    const {driver, commands} = simulator();
+    driver.isKeyboardShown = async () => !hidesOnTab || !commands.includes('input key TAB');
+    const hide = driver.execute('mobile: hideKeyboard');
+    if (hidesOnTab) {
+      await hide;
+    } else {
+      await assert.rejects(hide, {name: 'UnsupportedOperationError'});
+    }
+    assert.deepEqual(commands, ['input key ESCAPE', 'input key TAB']);
+  });
+}
+
 for (const [target, angle] of [
   ['LANDSCAPE', 90],
   ['PORTRAIT', 0],

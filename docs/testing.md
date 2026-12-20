@@ -45,8 +45,9 @@ The same test calls `mobile: isAppInstalled`, `mobile: queryAppState`,
 from foreground to stopped and back. It finds the editor again after relaunch.
 
 For `mobile: isKeyboardShown` and `mobile: hideKeyboard`, the test waits for
-the keyboard to appear and verifies that it disappears. The Compose fixture
-handles Escape to dismiss the keyboard on ApkSim. Enable the on-screen
+the keyboard to appear, dismisses it and checks that the text and activity
+are unchanged. The Compose fixture has no custom key handler. See the
+[Tab fallback and focus changes](native.md#device-commands). Enable the on-screen
 keyboard on the Android emulator even if a hardware keyboard is attached,
 as [CI does](../test/ci/run.sh).
 

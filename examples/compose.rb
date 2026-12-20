@@ -52,8 +52,17 @@ begin
   driver.action(devices: [finger]).perform
   driver.find_element(:id, 'row9')
 
+  editor.click
   editor.send_keys('Hello 日本語')
   wait.until { editor.text == 'Hello 日本語' }
+  keyboard_shown = -> { driver.execute_script('mobile: isKeyboardShown') }
+  wait.until { keyboard_shown.call == true }
+  driver.execute_script('mobile: hideKeyboard')
+  wait.until { keyboard_shown.call == false }
+  raise 'Dismissal changed the input' unless editor.text == 'Hello 日本語'
+  raise 'Dismissal left the activity' unless driver.current_activity == '.MainActivity'
+  puts 'PASS mobile keyboard visibility and dismissal'
+
   driver.find_element(:accessibility_id, 'Send').click
   result = driver.find_element(:xpath, '//*[@resource-id="status" and starts-with(@text,"Sent:")]')
   status = result.text
@@ -62,13 +71,6 @@ begin
   editor.clear
   wait.until { editor.text.empty? }
   puts status
-
-  editor.click
-  keyboard_shown = -> { driver.execute_script('mobile: isKeyboardShown') }
-  wait.until { keyboard_shown.call == true }
-  driver.execute_script('mobile: hideKeyboard')
-  wait.until { keyboard_shown.call == false }
-  puts 'PASS mobile keyboard visibility and dismissal'
 
   # Appium application states: 1 = installed but stopped, 4 = foreground.
   driver.execute_script('mobile: terminateApp', app)

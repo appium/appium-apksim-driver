@@ -101,11 +101,21 @@ exit and ignores the optional UA2 timeout. `mobile: hideKeyboard` and
 `mobile: isKeyboardShown` take no arguments.
 
 Orientation and window resizing use the simulator display. Resizing requires
-both dimensions (1–4096 px) with the window at the origin. Keyboard visibility
-reflects the host IME request. Hide sends Escape when requested and verifies
-the result. The app must handle Escape to dismiss the keyboard. If the IME
-remains visible, the driver reports an unsupported operation. Sending Back
-could close the activity. Native Android alerts support text, accept and dismiss using
+both dimensions (1–4096 px) with the window at the origin.
+
+`mobile: isKeyboardShown` reports whether the host IME requests visibility.
+If the keyboard is already hidden, `mobile: hideKeyboard` sends no keys.
+Otherwise it sends Escape and waits up to 500 ms for the IME to dismiss.
+If the request remains active, it sends Tab once and checks again. It reports
+an unsupported operation if the keyboard stays visible. The driver avoids
+Back because it can close the activity on ApkSim.
+
+**Tab can move focus** to another field or control, trigger validation or
+run an app's focus-change handlers. Another editor may keep the keyboard
+open. Check focus before typing again. The driver leaves focus where the
+app moved it because restoring focus can reopen the keyboard.
+
+Native Android alerts support text, accept and dismiss using
 framework resource IDs. Custom dialogs may need ordinary element commands.
 Selenium log endpoints expose up to 500 recent logcat lines per read with
 retrieval timestamps. Repeated reads compare overlapping log buffers.
