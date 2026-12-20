@@ -22,6 +22,7 @@ import {
   XML_ESCAPES,
 } from './constants.js';
 
+/** Raw simulator view fields used to build the native hierarchy. */
 export interface View {
   class: string;
   bounds?: number[];
@@ -53,6 +54,7 @@ interface Root {
   display?: Display;
   document?: ReturnType<typeof buildDocument>;
 }
+/** A visible node with clipped bounds and a path in the current snapshot. */
 export interface Item extends Root {
   view: View;
   bounds?: number[];
@@ -63,6 +65,7 @@ export interface Item extends Root {
   cls: string;
   id: string;
 }
+/** A snapshot and its lazily computed XML, DOM and lookup results. */
 export type Tree = ReturnType<typeof snapshot> & {
   xml?: string;
   scopedDocument?: ReturnType<typeof buildDocument> & {root: Item};
@@ -159,6 +162,7 @@ interface WindowList {
   focusedWindow?: WindowDump['id'];
 }
 
+/** Find the focused window using its ID or the available focus flags. */
 export function focusedWindow({windows, focusedWindow: id}: WindowList) {
   const active = id == null ? undefined : windows.find((window) => window.id === id);
   return active ?? windows.findLast((window) => window.focused || window.hasWindowFocus);
@@ -267,6 +271,7 @@ function xmlAttribute(item: Item, key: string) {
   return Object.hasOwn(attrs, key) && attrs[key] != null ? xmlValue(attrs[key]) : null;
 }
 
+/** Read a WebDriver attribute using UiAutomator2 aliases and value conventions. */
 export function attribute(item: Item, name: string) {
   const normalized = name.toLowerCase();
   const key = ATTRIBUTE_ALIASES.get(normalized) ?? normalized;
@@ -416,6 +421,7 @@ function locateByXPath(tree: Tree, selector: string, context?: Item) {
   return items;
 }
 
+/** Find matching native nodes within a snapshot or an element subtree. */
 export function locate(tree: Tree, strategy: string, selector: string, context?: Item) {
   if (!NATIVE_STRATEGIES.includes(strategy)) {
     throw new errors.InvalidSelectorError(strategy);

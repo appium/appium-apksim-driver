@@ -14,28 +14,13 @@ import {ApkSimArgumentError} from '@appium/apksim';
 import {DeviceSettings, errors} from 'appium/driver.js';
 import {PNG} from 'pngjs';
 
-import {
-  areaPinch,
-  pinchFromTouches,
-  pinchSteps,
-  type PinchArgs,
-  durationOf,
-  isElementMove,
-  keyCommands,
-  textCommands,
-  isTouchSource,
-  parseTouchSteps,
-  type Source,
-  type Step,
-  type Touch,
-} from './actions.js';
+import {textCommands, type PinchArgs, type Source} from './actions.js';
 import {
   CROP_PNG_OPTIONS,
   DEFAULT_APP_WAIT_MS,
   EDITOR_FOCUS_TIMEOUT_MS,
   ELEMENT_KEY,
   EXECUTE_METHOD_MAP,
-  MAX_ELEMENT_REFERENCES,
   NATIVE_CONTEXT,
   NATIVE_STRATEGIES,
   PNG_END,
@@ -44,31 +29,22 @@ import {
   WEBVIEW_PREFIX,
 } from './constants.js';
 import {DeviceDriver} from './device.js';
+import {ElementRegistry, elementRect} from './elements.js';
+import {Gestures} from './gestures.js';
 import {hasNativeLaunchOptions, launch, type LaunchOptions} from './launch.js';
 import type {RecordingOptions} from './recording.js';
 import {ControlSocket, socketPath} from './socket.js';
 import {isEditor, attribute, focusedWindow, locate, serialize, snapshot, type Item, type Tree} from './source.js';
 import {findWeb, openBridge, webCommands, webStrategies} from './webview.js';
 
-export {parseTouch, type Source} from './actions.js';
-
 type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
-type Gesture = number | {touch: Touch; refreshSteps?: Step[]};
-
-function identity({view, inList}: Item) {
-  const values = [view.class, view.resourceId, view.id, view.testTag, view.virtualId, view.desc];
-  if (inList && !isEditor(view.class)) {
-    values.push(view.text);
-  }
-  return JSON.stringify(values);
-}
-
+/** Appium entry point for native and WebView sessions. */
 export class ApkSimDriver extends DeviceDriver {
   override locatorStrategies = NATIVE_STRATEGIES;
   path!: string;
   bridge?: Awaited<ReturnType<typeof openBridge>>;
-  nextId = 0;
+  context = NATIVE_CONTEXT;
 
   static executeMethodMap = EXECUTE_METHOD_MAP;
 
@@ -103,75 +79,18 @@ export class ApkSimDriver extends DeviceDriver {
     }
   }
 
-  private get hasActivityWait() {
-    const {appWaitActivity, appWaitPackage, appWaitDuration} = this.opts;
-    return Boolean(appWaitActivity || appWaitPackage || appWaitDuration != null);
-  }
-
-  private async attachToInstance() {
-    const {apksimInstance, apksimWebViewRunner} = this.opts;
-    if (hasNativeLaunchOptions(this.opts) || this.hasActivityWait || apksimWebViewRunner) {
-      throw new errors.InvalidArgumentError('Launch options require a managed session');
-    }
-    this.path = socketPath(apksimInstance);
-    await this.checkConnection();
-  }
-
-  private async startManagedSession() {
-    this.assertFeatureEnabled('apksim_launch');
-    const {appWaitDuration, apksimWebViewRunner, apksimWebView, appPackage, autoLaunch} = this.opts;
-    if (appWaitDuration != null && (!Number.isSafeInteger(appWaitDuration) || appWaitDuration < 0)) {
-      throw new errors.InvalidArgumentError('Expected non-negative integer appWaitDuration');
-    }
-    if (apksimWebViewRunner && this.hasActivityWait) {
-      throw new errors.InvalidArgumentError('Activity waits require a native session');
-    }
-
-    if (apksimWebView || apksimWebViewRunner) {
-      this.bridge = await openBridge();
-    }
-    const runnerReady = apksimWebViewRunner ? () => !!this.bridge?.connected : undefined;
-    this.process = await launch(this.opts as LaunchOptions, this.bridge?.env, runnerReady);
-    this.path = this.process.path;
-
-    if (apksimWebViewRunner) {
-      this.packageName = appPackage;
-      this.context = WEBVIEW_PREFIX + appPackage;
-      this.locatorStrategies = webStrategies;
-      return;
-    }
-    if (autoLaunch === false) {
-      this.packageName = appPackage;
-      return;
-    }
-
-    await this.configureEnvironment();
-    const focusedPackage = await this.waitForActivity();
-    this.packageName = appPackage ?? focusedPackage;
-    await this.checkConnection();
-  }
-
-  private async checkConnection() {
-    const response = await this.command('ping');
-    if (response.toString().trim() !== 'pong') {
-      throw new errors.SessionNotCreatedError('Unexpected apksim response');
-    }
-  }
-
   override async deleteSession(id?: string) {
     await this.recorder.stop({}, true).catch((err) => this.log.warn(String(err)));
-    this.closeControl();
+    this.resetAppState();
     this.bridge?.close();
     this.bridge = undefined;
-    this.context = NATIVE_CONTEXT;
-    this.locatorStrategies = NATIVE_STRATEGIES;
-    this.resetElements();
+
     try {
       await this.process?.stop();
     } finally {
       this.process = undefined;
       this.packageName = undefined;
-      this.lastLogLines = undefined;
+
       await super.deleteSession(id);
     }
   }
@@ -263,19 +182,6 @@ export class ApkSimDriver extends DeviceDriver {
     return (tree.xml ??= serialize(tree.root));
   }
 
-  resolve(tree: Tree, id: string) {
-    const ref = this.refs.get(id);
-    const item = ref && tree.all.find((item) => item.path === ref.path);
-    if (!item || identity(item) !== ref.identity) {
-      if (ref) {
-        this.idsByPath.delete(ref.path);
-      }
-      this.refs.delete(id);
-      throw new errors.StaleElementReferenceError();
-    }
-    return item;
-  }
-
   override async findElOrEls(strategy: string, selector: string, many: false, context?: string): Promise<ElementRef>;
   override async findElOrEls(strategy: string, selector: string, many: true, context?: string): Promise<ElementRef[]>;
   override async findElOrEls(
@@ -295,7 +201,7 @@ export class ApkSimDriver extends DeviceDriver {
     for (;;) {
       if (this.context === NATIVE_CONTEXT) {
         const tree = await this.tree();
-        nodes = locate(tree, strategy, selector, context ? this.resolve(tree, context) : undefined);
+        nodes = locate(tree, strategy, selector, context ? this.elements.resolve(tree, context) : undefined);
       } else {
         nodes = await findWeb(this.bridge!, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);
       }
@@ -311,47 +217,7 @@ export class ApkSimDriver extends DeviceDriver {
       }
       return many ? nodes : nodes[0];
     }
-    return many ? this.references(nodes) : this.reference(nodes[0]);
-  }
-
-  private reference(node?: Item) {
-    if (!node) {
-      throw new errors.NoSuchElementError();
-    }
-    return this.references([node])[0];
-  }
-
-  private references(nodes: Item[]) {
-    const results = nodes.map((node) => {
-      const signature = identity(node);
-      const previous = this.idsByPath.get(node.path);
-      if (previous && this.refs.get(previous)?.identity === signature) {
-        return {[ELEMENT_KEY]: previous};
-      }
-      if (previous) {
-        this.refs.delete(previous);
-      }
-      const id = String(++this.nextId);
-      this.idsByPath.set(node.path, id);
-      this.refs.set(id, {path: node.path, identity: signature});
-      return {[ELEMENT_KEY]: id};
-    });
-
-    // An existing ID might occur late in the response. Evict only after collecting all IDs.
-    if (this.refs.size > MAX_ELEMENT_REFERENCES) {
-      const keep = new Set(results.map((ref) => ref[ELEMENT_KEY]));
-      for (const [id, ref] of this.refs) {
-        if (this.refs.size <= Math.max(MAX_ELEMENT_REFERENCES, keep.size)) {
-          break;
-        }
-        if (keep.has(id)) {
-          continue;
-        }
-        this.idsByPath.delete(ref.path);
-        this.refs.delete(id);
-      }
-    }
-    return results;
+    return many ? this.elements.references(nodes) : this.elements.reference(nodes[0]);
   }
 
   async active(): Promise<ElementRef> {
@@ -359,7 +225,7 @@ export class ApkSimDriver extends DeviceDriver {
       return this.execute('return document.activeElement');
     }
     const tree = await this.tree();
-    return this.reference(
+    return this.elements.reference(
       tree.all.find(
         (item) =>
           item.view.focused &&
@@ -374,17 +240,6 @@ export class ApkSimDriver extends DeviceDriver {
       return this.execute('history.back()');
     }
     await this.command('back');
-  }
-
-  private async windowInfo() {
-    // Window titles use the same component names as dump-views. The activity
-    // field may abbreviate the class, so preserve the title's spelling.
-    const active = focusedWindow(JSON.parse((await this.command('windows')).toString()));
-    if (active?.title?.includes('/')) {
-      const [packageName, activity] = active.title.split('/');
-      return {packageName, activity};
-    }
-    return this.tree();
   }
 
   async waitForActivity() {
@@ -435,7 +290,7 @@ export class ApkSimDriver extends DeviceDriver {
   }
 
   async current(id: string) {
-    return this.resolve(await this.tree(), id);
+    return this.elements.resolve(await this.tree(), id);
   }
 
   async getText(id: string) {
@@ -511,15 +366,7 @@ export class ApkSimDriver extends DeviceDriver {
     if (this.context !== NATIVE_CONTEXT) {
       return this.webElement('getElementRect', id);
     }
-    return this.elementRect(await this.current(id));
-  }
-
-  private elementRect({bounds}: Item) {
-    if (!bounds) {
-      throw new errors.ElementNotInteractableError();
-    }
-    const [x, y, right, bottom] = bounds;
-    return {x, y, width: right - x, height: bottom - y};
+    return elementRect(await this.current(id));
   }
 
   async click(id: string) {
@@ -584,194 +431,15 @@ export class ApkSimDriver extends DeviceDriver {
   }
 
   async mobilePinchOpenGesture(...args: PinchArgs) {
-    await this.pinchArea(true, ...args);
+    await this.gestures.pinchArea(true, ...args);
   }
 
   async mobilePinchCloseGesture(...args: PinchArgs) {
-    await this.pinchArea(false, ...args);
-  }
-
-  private async pinchArea(open: boolean, ...args: PinchArgs) {
-    if (this.context !== NATIVE_CONTEXT) {
-      throw new errors.UnsupportedOperationError('Pinch gestures require the native context');
-    }
-    const [percent, elementId, left, top, width, height, speed] = args;
-    if (elementId != null && (typeof elementId !== 'string' || !elementId)) {
-      throw new errors.InvalidArgumentError('Expected a non-empty elementId');
-    }
-    const area = elementId == null ? {x: left, y: top, width, height} : this.elementRect(await this.current(elementId));
-    const display = await this.readDisplay();
-    // UA2 defaults to 1000 density-independent pixels per second.
-    const pinch = areaPinch(open, area, percent, speed ?? (1000 * display.densityDpi) / 160);
-    await this.sendPinch(pinch, display);
-  }
-
-  private async pinchActions(first: Source, second: Source) {
-    const left = pinchSteps(first);
-    const right = pinchSteps(second);
-    const hasOrigins = left.some(isElementMove) || right.some(isElementMove);
-    const resolve = async () => {
-      const tree = hasOrigins ? await this.tree() : undefined;
-      const a = this.resolveTouch(left, tree);
-      const b = this.resolveTouch(right, tree);
-      return {pinch: pinchFromTouches(a, b), delay: Math.max(a.start.duration, b.start.duration)};
-    };
-    const {pinch, delay} = await resolve();
-    if (delay) {
-      await wait(delay);
-    }
-    const current = delay && hasOrigins ? (await resolve()).pinch : pinch;
-    await this.sendPinch(current, await this.readDisplay());
-  }
-
-  private async sendPinch(
-    {x, y, from, to, duration}: ReturnType<typeof areaPinch>,
-    display: {width: number; height: number},
-  ) {
-    const radius = Math.max(from, to);
-    if (x - radius < 0 || x + radius >= display.width || y < 0 || y >= display.height) {
-      throw new errors.MoveTargetOutOfBoundsError('Pinch extends outside the display');
-    }
-    await this.command(['input pinch', x, y, from, to, duration].join(' '));
+    await this.gestures.pinchArea(false, ...args);
   }
 
   async performActions(actions: Source[]) {
-    if (this.context !== NATIVE_CONTEXT) {
-      throw new errors.UnsupportedOperationError('W3C actions require the native context');
-    }
-    if (
-      !Array.isArray(actions) ||
-      !actions.length ||
-      actions.some((source) => !Array.isArray(source?.actions) || source.actions.some((step) => !step?.type))
-    ) {
-      throw new errors.InvalidArgumentError('Expected valid input sources');
-    }
-    const [source, second] = actions;
-    if (actions.length === 1 && source.type === 'key') {
-      for (const command of keyCommands(source.actions)) {
-        if (typeof command === 'number') {
-          await wait(command);
-        } else {
-          await this.command(command);
-        }
-      }
-      return;
-    }
-    if (!actions.every(isTouchSource)) {
-      throw new errors.InvalidArgumentError('Expected a touch or key source');
-    }
-    if (actions.length > 1) {
-      if (
-        actions.length !== 2 ||
-        typeof source.id !== 'string' ||
-        typeof second.id !== 'string' ||
-        source.id === second.id
-      ) {
-        throw new errors.InvalidArgumentError('Expected two distinct touch source IDs for a pinch');
-      }
-      return this.pinchActions(source, second);
-    }
-
-    const gestures = await this.prepareGestures(source);
-    for (const gesture of gestures) {
-      if (typeof gesture === 'number') {
-        await wait(gesture);
-        continue;
-      }
-      const {touch, refreshSteps} = gesture;
-      const resolved = refreshSteps ? this.resolveTouch(refreshSteps, await this.tree()) : touch;
-      await this.touch(resolved);
-    }
-  }
-
-  // Validate the entire sequence before sending any input.
-  private async prepareGestures(source: Source) {
-    // No input or waits occur during validation. Resolve all origins against the same screen.
-    const tree = source.actions.some(isElementMove) ? await this.tree() : undefined;
-    const gestures: Gesture[] = [];
-    let steps: Step[] = [];
-    for (const step of source.actions) {
-      if (!steps.length && step.type === 'pause') {
-        gestures.push(durationOf(step));
-        continue;
-      }
-      steps.push(step);
-      if (step.type === 'pointerUp') {
-        const touch = this.resolveTouch(steps, tree);
-        // The initial move happens before pointerDown. Wait before refreshing element bounds.
-        if (touch.start.duration) {
-          gestures.push(touch.start.duration);
-        }
-        const refreshSteps = gestures.length > 0 && steps.some(isElementMove) ? steps : undefined;
-        gestures.push({touch, refreshSteps});
-        steps = [];
-      }
-    }
-    if (steps.length) {
-      throw new errors.InvalidArgumentError('Incomplete touch gesture');
-    }
-    return gestures;
-  }
-
-  private resolveTouch(steps: Step[], tree: Tree | undefined) {
-    if (!tree) {
-      return parseTouchSteps(steps);
-    }
-    const actions = steps.map((step) => {
-      if (!isElementMove(step)) {
-        return step;
-      }
-      const {x = 0, y = 0} = step;
-      if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) {
-        throw new errors.InvalidArgumentError('Expected integer offsets from the element center');
-      }
-      const rect = this.elementRect(this.resolve(tree, step.origin[ELEMENT_KEY]));
-      return {
-        ...step,
-        origin: 'viewport',
-        x: Math.floor(rect.x + rect.width / 2) + x,
-        y: Math.floor(rect.y + rect.height / 2) + y,
-      };
-    });
-    return parseTouchSteps(actions);
-  }
-
-  async touch({start, path}: Touch) {
-    if (!path.length) {
-      await this.command(`input tap ${start.x} ${start.y}`);
-      return;
-    }
-    const [end] = path;
-    if (path.length === 1 && typeof end !== 'number' && end.duration) {
-      await this.command(['input swipe', start.x, start.y, end.x, end.y, end.duration].join(' '));
-      return;
-    }
-    await this.command(`input down ${start.x} ${start.y}`);
-    let current = start;
-    try {
-      for (const step of path) {
-        if (typeof step === 'number') {
-          await wait(step);
-          continue;
-        }
-        const begin = performance.now();
-        let progress;
-        do {
-          if (step.duration) {
-            await wait(16);
-          }
-          progress = step.duration ? Math.min(1, (performance.now() - begin) / step.duration) : 1;
-          const x = Math.round(current.x + (step.x - current.x) * progress);
-          const y = Math.round(current.y + (step.y - current.y) * progress);
-          await this.command(`input move ${x} ${y}`);
-        } while (progress < 1);
-        current = step;
-      }
-      await this.command(`input up ${current.x} ${current.y}`);
-    } catch (error) {
-      await this.command(`input cancel ${current.x} ${current.y}`).catch(() => {});
-      throw error;
-    }
+    return this.gestures.performActions(actions);
   }
 
   async releaseActions() {
@@ -801,6 +469,86 @@ export class ApkSimDriver extends DeviceDriver {
 
   async getScreenshot() {
     return (await this.command('screenshot')).toString('base64');
+  }
+  protected resetAppState() {
+    this.closeControl();
+    this.elements.reset();
+    this.lastDump = undefined;
+    this.lastTree = undefined;
+    this.lastLogLines = undefined;
+    this.context = NATIVE_CONTEXT;
+    this.locatorStrategies = NATIVE_STRATEGIES;
+  }
+
+  private readonly elements = new ElementRegistry();
+  private readonly gestures = new Gestures(this, this.elements);
+  private lastDump?: Buffer;
+  private lastTree?: Tree;
+
+  private get hasActivityWait() {
+    const {appWaitActivity, appWaitPackage, appWaitDuration} = this.opts;
+    return Boolean(appWaitActivity || appWaitPackage || appWaitDuration != null);
+  }
+
+  private async attachToInstance() {
+    const {apksimInstance, apksimWebViewRunner} = this.opts;
+    if (hasNativeLaunchOptions(this.opts) || this.hasActivityWait || apksimWebViewRunner) {
+      throw new errors.InvalidArgumentError('Launch options require a managed session');
+    }
+    this.path = socketPath(apksimInstance);
+    await this.checkConnection();
+  }
+
+  private async startManagedSession() {
+    this.assertFeatureEnabled('apksim_launch');
+    const {appWaitDuration, apksimWebViewRunner, apksimWebView, appPackage, autoLaunch} = this.opts;
+    if (appWaitDuration != null && (!Number.isSafeInteger(appWaitDuration) || appWaitDuration < 0)) {
+      throw new errors.InvalidArgumentError('Expected non-negative integer appWaitDuration');
+    }
+    if (apksimWebViewRunner && this.hasActivityWait) {
+      throw new errors.InvalidArgumentError('Activity waits require a native session');
+    }
+
+    if (apksimWebView || apksimWebViewRunner) {
+      this.bridge = await openBridge();
+    }
+    const runnerReady = apksimWebViewRunner ? () => !!this.bridge?.connected : undefined;
+    this.process = await launch(this.opts as LaunchOptions, this.bridge?.env, runnerReady);
+    this.path = this.process.path;
+
+    if (apksimWebViewRunner) {
+      this.packageName = appPackage;
+      this.context = WEBVIEW_PREFIX + appPackage;
+      this.locatorStrategies = webStrategies;
+      return;
+    }
+    if (autoLaunch === false) {
+      this.packageName = appPackage;
+      return;
+    }
+
+    await this.configureEnvironment();
+    const focusedPackage = await this.waitForActivity();
+    this.packageName = appPackage ?? focusedPackage;
+    await this.checkConnection();
+  }
+
+  private async checkConnection() {
+    const response = await this.command('ping');
+    if (response.toString().trim() !== 'pong') {
+      throw new errors.SessionNotCreatedError('Unexpected apksim response');
+    }
+  }
+
+  private async windowInfo() {
+    // Window titles use the same component names as dump-views. The activity
+    // field may abbreviate the class, so preserve the title's spelling.
+    const active = focusedWindow(JSON.parse((await this.command('windows')).toString()));
+    if (active?.title?.includes('/')) {
+      const [packageName, activity] = active.title.split('/');
+      return {packageName, activity};
+    }
+    return this.tree();
   }
 }
 

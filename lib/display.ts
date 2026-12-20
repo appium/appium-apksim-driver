@@ -20,9 +20,7 @@ import {RECORDING_STOP_MS} from './constants.js';
 
 const exec = promisify(execFile);
 
-export async function startDisplay() {
-  const dir = await mkdtemp(join(tmpdir(), 'apksim-display-'));
-  const auth = join(dir, 'Xauthority');
+function displayAuthorizer(auth: string) {
   const cookie = randomBytes(16).toString('hex');
   // Xvfb loads the cookie before it reports its allocated display.
   const authorize = async (display: string) => {
@@ -34,6 +32,44 @@ export async function startDisplay() {
       throw new errors.UnknownError('Cannot set X11 credentials');
     }
   };
+
+  return authorize;
+}
+function spawnDisplay(auth: string) {
+  const server = spawn(
+    'Xvfb',
+    ['-displayfd', '1', '-screen', '0', '1080x2400x24', '-nolisten', 'tcp', '-auth', auth, '-noreset'],
+    {detached: true},
+  );
+  server.stderr.resume();
+  const closed = new Promise<void>((resolve) => server.once('close', () => resolve()));
+  const stop = async () => {
+    const signal = (name: NodeJS.Signals) => {
+      if (!server.pid || server.exitCode != null || server.signalCode != null) {
+        return;
+      }
+      try {
+        process.kill(-server.pid, name);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ESRCH') {
+          throw err;
+        }
+      }
+    };
+    signal('SIGTERM');
+    const timer = setTimeout(() => signal('SIGKILL'), RECORDING_STOP_MS);
+    await closed;
+    clearTimeout(timer);
+  };
+
+  return {server, stop};
+}
+
+/** Start a private Xvfb server and return its capture bounds and cleanup handle. */
+export async function startDisplay() {
+  const dir = await mkdtemp(join(tmpdir(), 'apksim-display-'));
+  const auth = join(dir, 'Xauthority');
+  const authorize = displayAuthorizer(auth);
   let stopServer: (() => Promise<void>) | undefined;
   const stop = async () => {
     try {
@@ -45,31 +81,8 @@ export async function startDisplay() {
   try {
     await writeFile(auth, '', {mode: 0o600});
     await authorize(':0');
-    const server = spawn(
-      'Xvfb',
-      ['-displayfd', '1', '-screen', '0', '1080x2400x24', '-nolisten', 'tcp', '-auth', auth, '-noreset'],
-      {detached: true},
-    );
-    server.stderr.resume();
-    const closed = new Promise<void>((resolve) => server.once('close', () => resolve()));
-    stopServer = async () => {
-      const signal = (name: NodeJS.Signals) => {
-        if (!server.pid || server.exitCode != null || server.signalCode != null) {
-          return;
-        }
-        try {
-          process.kill(-server.pid, name);
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== 'ESRCH') {
-            throw err;
-          }
-        }
-      };
-      signal('SIGTERM');
-      const timer = setTimeout(() => signal('SIGKILL'), RECORDING_STOP_MS);
-      await closed;
-      clearTimeout(timer);
-    };
+    const {server, stop: stopXvfb} = spawnDisplay(auth);
+    stopServer = stopXvfb;
     const [output] = await Promise.race([
       once(server.stdout, 'data', {signal: AbortSignal.timeout(RECORDING_STOP_MS)}),
       once(server, 'exit').then(() => {

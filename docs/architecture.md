@@ -32,19 +32,21 @@ selects the session mode and context, then delegates the work described below.
 
 | Module | What belongs here | Where the work continues |
 | --- | --- | --- |
-| [driver.ts](../lib/driver.ts) | Session setup and teardown, context switching, native element references, waits and input dispatch | Calls `launch.ts` for managed sessions and `webview.ts` for DOM operations. |
+| [driver.ts](../lib/driver.ts) | Session setup and teardown, context switching, snapshot reuse, waits and input dispatch | Calls `launch.ts` for managed sessions and `webview.ts` for DOM operations. |
 | [device.ts](../lib/device.ts) | Display, keyboard, alerts, logs and app state | Uses the driver's active connection and tree. Calls the managed process handle to restart or stop an app. |
 | [launch.ts](../lib/launch.ts) | Instance reservations, clean sessions, installation, startup readiness and process cleanup | Calls `@appium/apksim` for CLI operations. Returns a process handle to the driver. |
 | [socket.ts](../lib/socket.ts) | Native socket paths, request framing, deadlines and reply validation | Returns bytes to the caller, which decodes the command-specific payload. |
-| [source.ts](../lib/source.ts) | Snapshot traversal, clipping, native attributes, XML, locator matching and XPath caching | Returns matching tree items. The driver assigns IDs and checks for stale references. |
-| [actions.ts](../lib/actions.ts) | Touch and key validation, pinch geometry and relative coordinates | The driver resolves element origins, handles pauses and sends commands. |
+| [source.ts](../lib/source.ts) | Snapshot traversal, clipping, native attributes, XML, locator matching and XPath caching | Returns matching tree items. The element registry assigns IDs and checks for stale references. |
+| [elements.ts](../lib/elements.ts) | Stable IDs and stale reference detection | Resolves references against the current snapshot. |
+| [gestures.ts](../lib/gestures.ts) | W3C action sequences and pinch gestures | Resolves origins with the registry and dispatches through the device. |
+| [actions.ts](../lib/actions.ts) | Touch and key validation, pinch geometry and relative coordinates | Returns validated steps to the gesture executor. |
 | [webview.ts](../lib/webview.ts) | Bridge authentication, DOM scripts, page-local element references and error translation | The Java helper evaluates the scripts in the target WebView. |
 | [recording.ts](../lib/recording.ts) | Recording options, encoder lifetime, MP4 delivery and cleanup | Streams screenshots to FFmpeg or starts window capture through X11 or the [macOS helper](../macos/record.swift). |
 | [display.ts](../lib/display.ts) | Private Linux display, authentication and window bounds | Launch creates the Xvfb display. The recorder uses it for window capture. |
 | [constants.ts](../lib/constants.ts) | Shared limits, capability constraints, protocol identifiers and mappings | Command implementations apply these definitions to each session. |
 
 For example, to change how a swipe starts at an element, update the live
-bounds lookup in `driver.ts`. To change how a later move is measured from
+bounds lookup in `gestures.ts`. To change how a later move is measured from
 the previous pointer position, update `actions.ts`. Both paths use the same
 native socket transport.
 

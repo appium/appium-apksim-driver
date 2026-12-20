@@ -17,36 +17,18 @@ import {ScreenRecorder} from './recording.js';
 import type {ControlSocket} from './socket.js';
 import {focusedWindow, type Item, type Tree} from './source.js';
 
+/** Device operations shared across native and hybrid sessions. */
 export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAINTS> {
   override desiredCapConstraints = CAPABILITY_CONSTRAINTS;
-  protected readonly recorder = new ScreenRecorder();
-  protected control?: ControlSocket;
   process?: Awaited<ReturnType<typeof launch>>;
   packageName?: string;
   lastLogLines?: string[];
-  lastDump?: Buffer;
-  lastTree?: Tree;
-  context = NATIVE_CONTEXT;
-  refs = new Map<string, {path: string; identity: string}>();
-  idsByPath = new Map<string, string>();
-
-  protected closeControl() {
-    this.control?.close();
-    this.control = undefined;
-  }
-
-  resetElements() {
-    this.refs.clear();
-    this.idsByPath.clear();
-    this.lastDump = undefined;
-    this.lastTree = undefined;
-  }
+  abstract context: string;
 
   abstract command(line: string): Promise<Buffer>;
   abstract tree(): Promise<Tree>;
   abstract back(): Promise<void>;
   abstract getCurrentPackage(): Promise<string>;
-  abstract setContext(name: string): Promise<void>;
 
   async configureEnvironment() {
     const {apksimNightMode: night, apksimSensorPose: pose} = this.opts;
@@ -70,7 +52,7 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     throw new errors.UnknownError('No focused window after configuration change');
   }
 
-  protected async readDisplay() {
+  async readDisplay() {
     const {width, height, rotation, densityDpi} = JSON.parse((await this.command('display')).toString());
     return {width, height, rotation, densityDpi, orientation: width > height ? 'LANDSCAPE' : 'PORTRAIT'};
   }
@@ -129,14 +111,6 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
       await wait(50);
     }
     throw new errors.UnsupportedOperationError('The host IME still requests visibility after ESCAPE');
-  }
-
-  protected async tap({view, bounds}: Item) {
-    const [l, t, r, b] = bounds ?? [];
-    if (!view.enabled || !(r > l && b > t)) {
-      throw new errors.ElementNotInteractableError();
-    }
-    await this.command('input tap ' + Math.floor((l + r) / 2) + ' ' + Math.floor((t + b) / 2));
   }
 
   async alert() {
@@ -256,10 +230,7 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     }
     // A failed encoder must not block app recovery. stopRecordingScreen still reports the error.
     await this.recorder.finish().catch((err) => this.log.warn(String(err)));
-    this.closeControl();
-    this.resetElements();
-    this.lastLogLines = undefined;
-    await this.setContext(NATIVE_CONTEXT);
+    this.resetAppState();
     if (activate) {
       await this.process.restart();
       try {
@@ -282,5 +253,20 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
 
   async terminateApp(appId: string) {
     return this.changeApp(appId, false);
+  }
+  protected readonly recorder = new ScreenRecorder();
+  protected control?: ControlSocket;
+
+  protected abstract resetAppState(): void;
+  protected closeControl() {
+    this.control?.close();
+    this.control = undefined;
+  }
+  protected async tap({view, bounds}: Item) {
+    const [l, t, r, b] = bounds ?? [];
+    if (!view.enabled || !(r > l && b > t)) {
+      throw new errors.ElementNotInteractableError();
+    }
+    await this.command('input tap ' + Math.floor((l + r) / 2) + ' ' + Math.floor((t + b) / 2));
   }
 }

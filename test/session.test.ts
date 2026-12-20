@@ -213,15 +213,19 @@ test('distinguishes missing and stopped packages and invalidates elements on ter
     }
     return Buffer.from('pong');
   };
-  driver.refs.set('old', {path: '0', identity: 'old'});
+  const ping = driver.command;
+  driver.command = async (line) =>
+    line === 'dump-views' ? Buffer.from(JSON.stringify({windows: [{root: {class: 'Button', id: 'old'}}]})) : ping(line);
+  const [old] = Object.values(await driver.findElOrEls('id', 'old', false));
   assert.equal(await driver.queryAppState('missing'), 0);
   await assert.rejects(driver.activateApp('missing'), /not installed/);
   assert.equal(await driver.terminateApp(appPackage), true);
-  assert.equal(driver.refs.size, 0);
   assert.equal(await driver.queryAppState(appPackage), 1);
   assert.equal(await driver.terminateApp(appPackage), false);
   await driver.activateApp(appPackage);
   assert.equal(await driver.queryAppState(appPackage), 4);
+  await assert.rejects(driver.getText(old), {name: 'StaleElementReferenceError'});
+  assert.notEqual(Object.values(await driver.findElOrEls('id', 'old', false))[0], old);
 });
 
 test('passes the activity and profile as separate arguments', () => {
@@ -268,15 +272,14 @@ test('large result sets keep both new references and existing IDs usable', async
   const dump = Buffer.from(JSON.stringify({windows: [{root: {class: 'List', children}}]}));
   driver.command = async () => dump;
   const existing = await driver.findElOrEls('id', '1000', false);
-  await driver.findElOrEls('class name', 'List', false);
+  const [list] = Object.values(await driver.findElOrEls('class name', 'List', false));
   const refs = await driver.findElOrEls('class name', 'Text', true);
   assert.equal(refs.length, children.length);
   assert.deepEqual(refs.at(-1), existing);
   for (const i of [0, 500, 1000]) {
     assert.equal(await driver.getText(Object.values(refs[i])[0]), String(i));
   }
-  assert.equal(driver.refs.size, children.length);
-  assert.equal(driver.idsByPath.size, children.length);
+  await assert.rejects(driver.getText(list), {name: 'StaleElementReferenceError'});
 });
 
 test('an unrelated window cannot invalidate a uniquely named window without an ID', async () => {

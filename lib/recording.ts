@@ -30,6 +30,7 @@ import {
 import type {launch} from './launch.js';
 
 type Upload = NonNullable<Parameters<typeof net.uploadFile>[2]>;
+/** Mobile recording settings and optional upload parameters. */
 export interface RecordingOptions extends Pick<Upload, 'method' | 'headers' | 'fileFieldName' | 'formFields'> {
   remotePath?: string;
   user?: string;
@@ -41,6 +42,7 @@ export interface RecordingOptions extends Pick<Upload, 'method' | 'headers' | 'f
   bugReport?: boolean;
 }
 
+/** Validate client options and normalize numeric strings before changing recording state. */
 export function recordingOptions(options: RecordingOptions) {
   for (const name of ['forceRestart', 'bugReport'] as const) {
     if (options[name] != null && typeof options[name] !== 'boolean') {
@@ -140,10 +142,10 @@ async function startFfmpeg({window, command}: Source, path: string, config: Reco
   return spawn('ffmpeg', args, {env: {...process.env, ...display?.env}});
 }
 
-async function begin(source: Source, path: string, config: RecordingConfig) {
-  const {window, command} = source;
+async function spawnEncoder(source: Source, path: string, config: RecordingConfig) {
+  const {window} = source;
   const mac = window && process.platform === 'darwin';
-  const child = mac
+  return mac
     ? spawn('xcrun', [
         'swift',
         fileURLToPath(new URL('../../macos/record.swift', import.meta.url)),
@@ -153,6 +155,30 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
         String(WINDOW_FPS),
       ])
     : await startFfmpeg(source, path, config);
+}
+
+async function capture(
+  child: Awaited<ReturnType<typeof spawnEncoder>>,
+  command: Source['command'],
+  ready: () => void,
+  stopped: () => boolean,
+) {
+  while (!stopped() && child.exitCode == null && !child.stdin.destroyed) {
+    const time = performance.now();
+    const png = await command('screenshot');
+    if (stopped() || child.stdin.destroyed) {
+      return;
+    }
+    await new Promise<void>((resolve, reject) => child.stdin.write(png, (err) => (err ? reject(err) : resolve())));
+    ready();
+    await wait(Math.max(0, 1000 / HEADLESS_FPS - (performance.now() - time)), undefined, {ref: false});
+  }
+}
+
+async function begin(source: Source, path: string, config: RecordingConfig) {
+  const {window, command} = source;
+  const child = await spawnEncoder(source, path, config);
+  const mac = window && process.platform === 'darwin';
   let diagnostic = '';
   let stopping = false;
   let failure: Error | undefined;
@@ -182,33 +208,19 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
     child.stdin.end(window ? 'q\n' : undefined);
     timer = setTimeout(() => child.kill('SIGKILL'), RECORDING_STOP_MS).unref();
   }
-  let ready: () => void;
-  const firstFrame = new Promise<void>((resolve) => {
-    ready = resolve;
-  });
-  async function capture() {
-    while (!stopping && child.exitCode == null && !child.stdin.destroyed) {
-      const time = performance.now();
-      const png = await command('screenshot');
-      if (stopping || child.stdin.destroyed) {
-        return;
-      }
-      await new Promise<void>((resolve, reject) => child.stdin.write(png, (err) => (err ? reject(err) : resolve())));
-      ready();
-      await wait(Math.max(0, 1000 / HEADLESS_FPS - (performance.now() - time)), undefined, {ref: false});
-    }
-  }
-  if (!window) {
-    void capture().catch((err) => {
-      if (!stopping && child.exitCode == null) {
-        failure = err;
-      }
-      finish();
-    });
-  }
+  const firstFrame = window
+    ? once(child.stdout, 'data')
+    : new Promise<void>((ready) => {
+        void capture(child, command, ready, () => stopping).catch((err) => {
+          if (!stopping && child.exitCode == null) {
+            failure = err;
+          }
+          finish();
+        });
+      });
   try {
     await Promise.race([
-      window ? once(child.stdout, 'data') : firstFrame,
+      firstFrame,
       once(AbortSignal.timeout(RECORDING_READY_MS), 'abort').then(() => {
         throw new errors.TimeoutError('Recorder startup timed out');
       }),
@@ -232,6 +244,7 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
   };
 }
 
+/** Manage the active encoder and retain the finished clip for the session. */
 export class ScreenRecorder {
   private active?: {dir: string; path: string; stop: () => Promise<void>};
 

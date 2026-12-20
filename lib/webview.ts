@@ -174,8 +174,10 @@ const selectors: Record<string, (query: string, parent?: Element) => Node[]> = {
     return nodes;
   },
 };
+/** Locator names exposed while the WebView context is active. */
 export const webStrategies = Object.keys(selectors);
 
+/** Evaluate a DOM selector and translate selector errors for WebDriver. */
 export async function findWeb(
   bridge: Awaited<ReturnType<typeof openBridge>>,
   strategy: string,
@@ -195,6 +197,7 @@ export async function findWeb(
   }
 }
 
+/** Self-contained element commands serialized into the page. */
 export const webCommands = {
   getText: (e: HTMLElement) => e.innerText ?? e.textContent,
   getName: (e: HTMLElement) => e.localName,

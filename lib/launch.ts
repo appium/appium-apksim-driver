@@ -35,6 +35,7 @@ import {
 import {startDisplay} from './display.js';
 import {request, socketPath} from './socket.js';
 
+/** Validated session inputs used to launch a managed app or runner. */
 export interface LaunchOptions {
   apksimInstance: string;
   app?: string;
@@ -55,6 +56,7 @@ function createSim(instance: string) {
   return ApkSim.create({instance, androidCli: process.env.ANDROID_CLI, execTimeout: CLI_TIMEOUT_MS});
 }
 
+/** Translate launch capabilities into Android CLI app options. */
 export function appOptions(opts: LaunchOptions): StartAppOptions {
   const {app, appPackage, appActivity, apksimProfile, apksimSensorPose} = opts;
   if (opts.autoLaunch === false && !appPackage) {
@@ -93,6 +95,7 @@ export function appOptions(opts: LaunchOptions): StartAppOptions {
 }
 
 // Only a managed native launch can apply these options.
+/** Detect settings that require a managed native launch. */
 export function hasNativeLaunchOptions(opts: Partial<LaunchOptions>) {
   return Boolean(
     opts.appActivity ||
@@ -131,6 +134,7 @@ async function installedApk({apksimInstance, appPackage}: LaunchOptions) {
   return join(dirname(socketPath(apksimInstance)), file);
 }
 
+/** Reserve the instance and return a handle that owns the app and its resources. */
 export async function launch(opts: LaunchOptions, env?: Record<string, string>, runnerReady?: () => boolean) {
   const instance = opts.apksimInstance;
   let target = appOptions(opts);
@@ -140,7 +144,7 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
       throw new ApkSimArgumentError('WebView runner requires an installed appPackage and no other launch options');
     }
   }
-  let path = socketPath(instance);
+  const path = socketPath(instance);
   if (reservedInstances.has(instance)) {
     throw new ApkSimEnvironmentError('Instance already in use');
   }
@@ -166,60 +170,79 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
       const root = dirname(dirname(path));
       await fs.mkdirp(root);
       cleanDir = await mkdtemp(join(root, 'clean-'));
-      path = socketPath(basename(cleanDir));
     }
-    const sim = await createSim(cleanDir ? basename(cleanDir) : instance);
-    const isInstalled = async (appId: string) => (await sim.listPackages()).includes(appId);
     if (opts.apksimWindow && process.platform === 'linux') {
       display = await startDisplay();
       env = {...env, ...display.env};
     }
-    const startApp = (options: StartAppOptions) =>
-      startAndWait(sim, path, {...options, env, window: opts.apksimWindow}, runnerReady);
-    let active: Awaited<ReturnType<typeof startApp>> | undefined;
-    if (opts.autoLaunch === false) {
-      await ensureStopped(path);
-      if (target.app) {
-        await sim.install(target.app);
-      }
-      if (!(await isInstalled(opts.appPackage!))) {
-        throw new ApkSimArgumentError('Package is not installed: ' + opts.appPackage);
-      }
-    } else {
-      active = await startApp(target);
-    }
-
-    return {
-      path,
-      isInstalled,
+    return await manageApp(opts, target, {
+      instance: cleanDir ? basename(cleanDir) : instance,
       display,
-      get pid() {
-        return active?.pid;
-      },
-      async terminate() {
-        await active?.stopApp();
-        active = undefined;
-      },
-      async restart() {
-        await this.terminate();
-        // activateApp always opens the launcher, even after starting a specific activity.
-        const launcher = opts.appPackage
-          ? {appPackage: opts.appPackage, profile: target.profile}
-          : {...target, appActivity: undefined};
-        active = await startApp(launcher);
-      },
-      async stop() {
-        try {
-          await this.terminate();
-        } finally {
-          await release();
-        }
-      },
-    };
+      release,
+      env,
+      runnerReady,
+    });
   } catch (err) {
     await release();
     throw err;
   }
+}
+
+interface LaunchResources {
+  instance: string;
+  display?: Awaited<ReturnType<typeof startDisplay>>;
+  release: () => Promise<void>;
+  env?: Record<string, string>;
+  runnerReady?: () => boolean;
+}
+
+async function manageApp(opts: LaunchOptions, target: StartAppOptions, resources: LaunchResources) {
+  const {instance, display, release, env, runnerReady} = resources;
+  const path = socketPath(instance);
+  const sim = await createSim(instance);
+  const isInstalled = async (appId: string) => (await sim.listPackages()).includes(appId);
+  const startApp = (options: StartAppOptions) =>
+    startAndWait(sim, path, {...options, env, window: opts.apksimWindow}, runnerReady);
+  let active: Awaited<ReturnType<typeof startApp>> | undefined;
+  if (opts.autoLaunch === false) {
+    await ensureStopped(path);
+    if (target.app) {
+      await sim.install(target.app);
+    }
+    if (!(await isInstalled(opts.appPackage!))) {
+      throw new ApkSimArgumentError('Package is not installed: ' + opts.appPackage);
+    }
+  } else {
+    active = await startApp(target);
+  }
+
+  return {
+    path,
+    isInstalled,
+    display,
+    get pid() {
+      return active?.pid;
+    },
+    async terminate() {
+      await active?.stopApp();
+      active = undefined;
+    },
+    async restart() {
+      await this.terminate();
+      // activateApp always opens the launcher, even after starting a specific activity.
+      const launcher = opts.appPackage
+        ? {appPackage: opts.appPackage, profile: target.profile}
+        : {...target, appActivity: undefined};
+      active = await startApp(launcher);
+    },
+    async stop() {
+      try {
+        await this.terminate();
+      } finally {
+        await release();
+      }
+    },
+  };
 }
 
 async function ensureStopped(path: string) {
@@ -285,6 +308,7 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
   }
 }
 
+/** Describe why a managed process failed to become ready. */
 export async function launchFailure(
   run: ApkSimRun,
   command: 'instrument' | 'run',

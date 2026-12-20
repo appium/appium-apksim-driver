@@ -11,6 +11,7 @@ import {errors} from 'appium/driver.js';
 
 import {ELEMENT_KEY, MAX_ACTION_DURATION_MS, SPECIAL_KEYS} from './constants.js';
 
+/** One action in a WebDriver input source. */
 export interface Step {
   type: string;
   origin?: string | Record<string, string>;
@@ -21,6 +22,7 @@ export interface Step {
   y?: number;
 }
 
+/** Ordered actions from a single pointer or keyboard. */
 export interface Source {
   id?: string;
   type: string;
@@ -30,11 +32,13 @@ export interface Source {
 
 type Point = {x: number; y: number; duration: number};
 
+/** A validated press position followed by moves and pauses until release. */
 export interface Touch {
   start: Point;
   path: (Point | number)[];
 }
 
+/** Narrow an element-relative move to one with a usable W3C element ID. */
 export function isElementMove(step: Step): step is Step & {origin: Record<string, string>} {
   if (step.type !== 'pointerMove' || typeof step.origin !== 'object') {
     return false;
@@ -43,6 +47,7 @@ export function isElementMove(step: Step): step is Step & {origin: Record<string
   return typeof id === 'string' && id.length > 0;
 }
 
+/** Read a bounded action duration in milliseconds, defaulting to zero. */
 export function durationOf(step: Pick<Step, 'duration'>) {
   const {duration = 0} = step;
   if (!Number.isInteger(duration) || duration < 0 || duration > MAX_ACTION_DURATION_MS) {
@@ -76,10 +81,12 @@ function moveTo(step: Step, previous?: Point): Point {
   return {x: left, y: top, duration: durationOf(step)};
 }
 
+/** Identify nonempty touch sequences supported by the native gesture executor. */
 export function isTouchSource(source: Source) {
   return source?.type === 'pointer' && source.parameters?.pointerType === 'touch' && !!source.actions?.length;
 }
 
+/** Parse a single complete touch source without sending device commands. */
 export function parseTouch(actions: Source[]): Touch {
   if (actions.length !== 1 || !isTouchSource(actions[0])) {
     throw new errors.InvalidArgumentError('Expected one complete touch gesture');
@@ -109,6 +116,7 @@ export function parseTouchSteps(steps: Step[]): Touch {
 }
 
 // Selenium Ruby pads the second pointer with zero-length pauses after release.
+/** Strip Selenium padding after the finger has been released. */
 export function pinchSteps({actions}: Source) {
   let end = actions.length;
   while (end && actions[end - 1].type === 'pause' && durationOf(actions[end - 1]) === 0) {
@@ -119,6 +127,7 @@ export function pinchSteps({actions}: Source) {
 
 // ApkSim moves both fingers horizontally about a fixed, integer center.
 // Reject trajectories that would move a different part of the screen.
+/** Convert two symmetric horizontal paths into a single ApkSim pinch. */
 export function pinchFromTouches(a: Touch, b: Touch) {
   const [left, right] = a.start.x < b.start.x ? [a, b] : [b, a];
   const [l] = left.path;
@@ -145,6 +154,7 @@ export function pinchFromTouches(a: Touch, b: Touch) {
   return {x, y, from: right.start.x - x, to: r.x - x, duration: l.duration};
 }
 
+/** Mobile pinch arguments in Appium execute-method order. */
 export type PinchArgs = [
   percent: number,
   elementId?: string,
@@ -155,6 +165,7 @@ export type PinchArgs = [
   speed?: number,
 ];
 
+/** Calculate the distances and duration for a pinch within the requested area. */
 export function areaPinch(
   open: boolean,
   area: {x?: number; y?: number; width?: number; height?: number},
