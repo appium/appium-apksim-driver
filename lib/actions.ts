@@ -1,5 +1,5 @@
 /**
- * Parses W3C touch sequences and key pairs without device I/O.
+ * Parses W3C touch and keyboard sequences without device I/O.
  * Resolve pointer-relative coordinates and validate timing and key values.
  * The driver resolves element origins from live bounds, splits gestures
  * and dispatches them only after validating the entire sequence.
@@ -191,20 +191,29 @@ export function areaPinch(
 // Validate the entire sequence before sending any input. Keys cannot be held
 // across commands, and modifiers are not silently converted to literal text.
 export function keyCommands(steps: Step[]) {
-  const commands = [];
-  for (let i = 0; i < steps.length; i += 2) {
-    const down = steps[i];
-    const up = steps[i + 1];
-    const value = down?.value;
-    if (
-      down?.type !== 'keyDown' ||
-      up?.type !== 'keyUp' ||
-      typeof value !== 'string' ||
-      [...value].length !== 1 ||
-      value !== up.value
-    ) {
-      throw new errors.InvalidArgumentError('Expected paired keyDown and keyUp actions');
+  const commands: (string | number)[] = [];
+  // WebdriverIO sends all downs before the ups, including repeated letters.
+  const pending = new Map<string, number>();
+  for (const step of steps) {
+    if (step.type === 'pause') {
+      const duration = durationOf(step);
+      if (duration) commands.push(duration);
+      continue;
     }
+    const {value} = step;
+    if (typeof value !== 'string' || [...value].length !== 1)
+      throw new errors.InvalidArgumentError('Expected a single key value');
+
+    const count = pending.get(value) ?? 0;
+    if (step.type === 'keyUp' && count) {
+      if (count === 1) pending.delete(value);
+      else pending.set(value, count - 1);
+      continue;
+    }
+    if (step.type !== 'keyDown')
+      throw new errors.InvalidArgumentError('Expected paired keyDown and keyUp actions');
+
+    pending.set(value, count + 1);
     const specialKey = SPECIAL_KEYS.get(value);
     if (specialKey) {
       commands.push('input key ' + specialKey);
@@ -214,5 +223,6 @@ export function keyCommands(steps: Step[]) {
       commands.push('input text ' + JSON.stringify(value));
     }
   }
+  if (pending.size) throw new errors.InvalidArgumentError('Expected paired keyDown and keyUp actions');
   return commands;
 }

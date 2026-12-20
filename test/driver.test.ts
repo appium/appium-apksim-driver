@@ -3,6 +3,7 @@ import {test} from 'node:test';
 
 import {PNG} from 'pngjs';
 
+import {keyCommands} from '../lib/actions.js';
 import {type Source, ApkSimDriver, parseTouch} from '../lib/driver.js';
 import {request, socketPath} from '../lib/socket.js';
 import {snapshot, type View} from '../lib/source.js';
@@ -270,6 +271,68 @@ test('validates paired key actions before sending text', async () => {
   assert.deepEqual(calls, []);
   await driver.performActions(keys(['日', '\uE003', '\uE007']));
   assert.deepEqual(calls, ['input text "日"', 'input key DEL', 'input key ENTER']);
+});
+
+test('accepts WebdriverIO key downs, pause and grouped releases in native context', async () => {
+  const {driver} = fixture();
+  const calls: string[] = [];
+  driver.command = async (line) => {
+    calls.push(line);
+    return Buffer.alloc(0);
+  };
+  const keys = (values: string[]) => [
+    ...values.map((value) => ({type: 'keyDown', value})),
+    {type: 'pause', duration: 10},
+    ...values.map((value) => ({type: 'keyUp', value})),
+  ];
+  await driver.performActions([{type: 'key', actions: keys(['\uE007'])}]);
+  await driver.performActions([{type: 'key', actions: keys(['a', '🗼', 'a', '\uE004'])}]);
+  assert.deepEqual(calls, [
+    'input key ENTER',
+    'input text "a"',
+    'input text "🗼"',
+    'input text "a"',
+    'input key TAB',
+  ]);
+});
+
+test('keeps pauses in order and matches releases by value', () => {
+  const actions = [
+    {type: 'pause'},
+    {type: 'keyDown', value: 'a'},
+    {type: 'pause', duration: 10},
+    {type: 'keyDown', value: 'b'},
+    {type: 'keyUp', value: 'b'},
+    {type: 'keyUp', value: 'a'},
+    {type: 'pause', duration: 5000},
+  ];
+  assert.deepEqual(keyCommands(actions), ['input text "a"', 10, 'input text "b"', 5000]);
+});
+
+test('rejects an invalid key sequence before dispatching earlier keys', async () => {
+  const {driver} = fixture();
+  const calls: string[] = [];
+  driver.command = async (line) => {
+    calls.push(line);
+    return Buffer.alloc(0);
+  };
+  const down = {type: 'keyDown', value: 'a'};
+  const up = {type: 'keyUp', value: 'a'};
+  for (const tail of [
+    [up],
+    [down, down, up],
+    [down, {...up, value: 'b'}],
+    [down, {type: 'pause', duration: -1}, up],
+    [{type: 'pause', duration: 5001}],
+    [{type: 'pointerDown', value: 'a'}],
+    [{...down, value: 'ab'}, {...up, value: 'ab'}],
+    [down, {type: 'keyDown', value: '\uE008'}, up, {type: 'keyUp', value: '\uE008'}],
+  ]) {
+    await assert.rejects(driver.performActions([{type: 'key', actions: [down, up, ...tail]}]), {
+      name: 'InvalidArgumentError',
+    });
+  }
+  assert.deepEqual(calls, []);
 });
 
 test('element screenshots preserve the full PNG or crop the current frame with alpha', async (t) => {

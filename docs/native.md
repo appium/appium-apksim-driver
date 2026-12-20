@@ -110,7 +110,10 @@ retrieval timestamps. Repeated reads compare overlapping log buffers.
   needed, and release. While pressed, `origin: "pointer"` adds offsets to the
   previous position. Move and pause durations are limited to 0–5000 ms each.
   The driver does not retain pointer coordinates across gestures.
-- Keyboard actions accept one source with complete keyDown/keyUp pairs.
+- Keyboard actions accept one source with matched keyDown/keyUp actions and
+  pauses of 0–5000 ms each. The driver sends a complete keystroke on each
+  keyDown, in order, even when a client groups the keyUps at the end.
+  A pause delays the next action without holding a key down.
   Printable characters use the simulator's text input. Special keys include
   Backspace, Tab, Enter, Escape, Space, arrows and Delete. Modifier chords
   and holding keys between commands are unsupported.

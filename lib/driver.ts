@@ -560,7 +560,10 @@ export class ApkSimDriver extends DeviceDriver {
       throw new errors.InvalidArgumentError('Expected valid input sources');
     const [source, second] = actions;
     if (actions.length === 1 && source.type === 'key') {
-      for (const command of keyCommands(source.actions)) await this.command(command);
+      for (const command of keyCommands(source.actions)) {
+        if (typeof command === 'number') await wait(command);
+        else await this.command(command);
+      }
       return;
     }
     if (!actions.every(isTouchSource))
