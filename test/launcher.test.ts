@@ -94,3 +94,19 @@ console.error('launcher exited');
     },
   );
 }
+
+test('keeps the launch diagnostic when stopping the runner also fails', async (t) => {
+  t.mock.method(ApkSim, 'create', async () => ({
+    startInstrumentation: async () => ({
+      process: {isRunning: false},
+      exited: Promise.resolve({code: 23, signal: null}),
+      stop: async () => {
+        throw new ApkSimEnvironmentError('cannot stop runner');
+      },
+    }),
+  }));
+  await assert.rejects(
+    launch({apksimInstance: 'failed-runner', appPackage: 'demo', apksimWebViewRunner: true}, {}, () => false),
+    {name: 'ApkSimCommandError', message: /exit code 23.*cleanup failed.*cannot stop runner/},
+  );
+});

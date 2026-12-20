@@ -249,6 +249,7 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
   const onStderrLine = (line: string) => {
     diagnostic = (diagnostic + line + '\n').slice(-1000);
   };
+  const command = runnerReady ? 'instrument' : 'run';
   const run = runnerReady
     ? await sim.startInstrumentation({
         component: WEBVIEW_RUNNER,
@@ -278,9 +279,16 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
       }
       await wait(runnerReady ? 50 : 40);
     }
-    throw await launchFailure(run, runnerReady ? 'instrument' : 'run', () => diagnostic);
+    throw await launchFailure(run, command, () => diagnostic);
   } catch (err) {
-    await run.stop();
+    try {
+      await run.stop();
+    } catch (cleanup) {
+      // A failed process-group signal must not hide why startup failed.
+      throw new ApkSimCommandError(command, `${err}; cleanup failed: ${cleanup}`, {
+        cause: new AggregateError([err, cleanup]),
+      });
+    }
     throw err;
   }
 }
