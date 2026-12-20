@@ -9,7 +9,7 @@ apt-get install -y -qq curl ca-certificates xz-utils ruby-full build-essential g
 
 useradd -m -s /bin/bash tester
 mkdir /home/tester/driver
-cp -r package*.json tsconfig.json lib test android examples fixtures /home/tester/driver/
+cp -r package*.json tsconfig.json lib scripts test android examples fixtures /home/tester/driver/
 chown -R tester:tester /home/tester/driver
 workspace=$PWD
 cd /home/tester/driver
