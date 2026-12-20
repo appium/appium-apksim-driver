@@ -45,6 +45,15 @@ export interface RecordingOptions extends Pick<
 }
 
 export function recordingOptions(options: RecordingOptions) {
+  for (const name of ['forceRestart', 'bugReport'] as const) {
+    if (options[name] != null && typeof options[name] !== 'boolean')
+      throw new errors.InvalidArgumentError(name + ' must be a boolean');
+  }
+  for (const name of ['timeLimit', 'bitRate'] as const) {
+    const value = options[name];
+    if (value != null && typeof value !== 'number' && typeof value !== 'string')
+      throw new errors.InvalidArgumentError(name + ' must be a number or numeric string');
+  }
   const seconds = Number(options.timeLimit ?? RECORDING_DEFAULT_SECONDS);
   if (!Number.isFinite(seconds) || seconds < 1 || seconds > RECORDING_MAX_SECONDS)
     throw new errors.InvalidArgumentError('timeLimit must be between 1 and 1800 seconds');
@@ -62,7 +71,7 @@ export function recordingOptions(options: RecordingOptions) {
     )
       throw new errors.InvalidArgumentError('videoSize must be WIDTHxHEIGHT with positive even dimensions');
   }
-  return {seconds, rate, size, explicitRate: options.bitRate != null};
+  return {seconds, rate, size};
 }
 
 async function result(path: string, options: RecordingOptions) {
@@ -97,7 +106,7 @@ async function windowOwners(root: number) {
 
 interface Source {
   command: (line: string) => Promise<Buffer>;
-  window?: Awaited<ReturnType<typeof launch>>;
+  window?: Pick<Awaited<ReturnType<typeof launch>>, 'pid' | 'display'>;
 }
 
 async function begin(source: Source, path: string, config: ReturnType<typeof recordingOptions>) {
@@ -105,10 +114,6 @@ async function begin(source: Source, path: string, config: ReturnType<typeof rec
   const {window, command} = source;
   const display = window?.display;
   const mac = window && process.platform === 'darwin';
-  if (mac && config.explicitRate)
-    throw new errors.UnsupportedOperationError('ScreenCaptureKit controls its own bit rate');
-  if (window && (!window.pid || (!display && !mac)))
-    throw new errors.UnsupportedOperationError('Recording requires a running ApkSim window');
 
   const scale = size ? 'scale=' + size.replace('x', ':') : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
   const args = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1'];
@@ -239,7 +244,13 @@ export class ScreenRecorder {
 
   async start(source: Source, options: RecordingOptions = {}) {
     const config = recordingOptions(options);
-    const previous = await this.stop(options, Boolean(options.forceRestart));
+    // Check the new request before consuming a clip from a terminated app.
+    const {window} = source;
+    if (window && (!window.pid || (!window.display && process.platform !== 'darwin')))
+      throw new errors.UnsupportedOperationError('Recording requires a running ApkSim window');
+    if (window && process.platform === 'darwin' && options.bitRate != null)
+      throw new errors.UnsupportedOperationError('ScreenCaptureKit controls its own bit rate');
+    const previous = await this.stop(options, options.forceRestart);
     const dir = await mkdtemp(join(tmpdir(), 'apksim-video-'));
     const path = join(dir, 'screen.mp4');
     try {

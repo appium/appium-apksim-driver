@@ -26,6 +26,10 @@ test(
       const helper = connect(path);
       helper.write(token + '\n');
       while (!bridge.connected) await wait(10, undefined, {signal: t.signal});
+      for (const reply of ['{', 'null', 'true', '[]']) {
+        helper.once('data', () => helper.write(reply + '\n'));
+        await assert.rejects(bridge.run('return 1'), {name: 'JavaScriptError'});
+      }
       helper.once('data', () => helper.write('{"value":"ok"}\n'));
       assert.equal(await bridge.run('return "ok"'), 'ok');
     } finally {

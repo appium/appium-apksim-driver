@@ -143,7 +143,8 @@ commands are supported.
 Ubuntu and shares them across the four Android jobs. Each job runs the
 Ruby Compose, WebView and recording examples. The Compose and WebView
 tests change only capabilities. The recording example selects the driver's
-mobile commands. CI also [compares Compose page sources](compatibility.md#compose-page-source).
+mobile commands. The ApkSim jobs check that a rejected recording restart
+after `terminateApp` leaves the previous clip available. CI also [compares Compose page sources](compatibility.md#compose-page-source).
 
 | Host | Driver and coverage |
 | --- | --- |

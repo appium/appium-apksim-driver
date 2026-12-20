@@ -17,6 +17,9 @@ for (const target of [{app: resolve("O'Brien $HOME & my app.apk")}, {appPackage}
 }
 for (const invalid of [
   {app: 'relative.apk'},
+  {app, apksimSensorPose: 'invalid'},
+  {app, autoLaunch: false},
+  {appPackage, fullReset: true},
   {appPackage: '--help'},
   {appPackage: '../app'},
   {appPackage, appActivity: '--fresh'},

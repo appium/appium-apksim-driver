@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {errors} from 'appium/driver.js';
+
 import {ApkSimDriver} from '../lib/driver.js';
 import {recordingOptions, ScreenRecorder} from '../lib/recording.js';
 
@@ -57,4 +58,62 @@ test('mobile recording accepts flat options and stops even after switching to a 
   await driver.execute('mobile: stopRecordingScreen', [
     {method: 'POST', remotePath: 'https://example.org/clip'},
   ]);
+});
+
+for (const options of [
+  {forceRestart: 'false'},
+  {bugReport: 'false'},
+  {timeLimit: true},
+  {bitRate: [500000]},
+]) {
+  test('invalid options leave the previous clip intact: ' + JSON.stringify(options), async (t) => {
+    const driver = new ApkSimDriver();
+    const stop = t.mock.method(ScreenRecorder.prototype, 'stop', async () => {
+      throw Error('clip consumed');
+    });
+    await assert.rejects(
+      driver.execute('mobile: startRecordingScreen', [options]),
+      errors.InvalidArgumentError,
+    );
+    assert.equal(stop.mock.callCount(), 0);
+  });
+}
+
+test('a stopped window cannot consume the previous recording', async (t) => {
+  const recorder = new ScreenRecorder();
+  const stop = t.mock.method(recorder, 'stop', async () => {
+    throw Error('clip consumed');
+  });
+  const source = {
+    command: async () => Buffer.alloc(0),
+    window: {pid: undefined, display: undefined},
+  };
+  await assert.rejects(recorder.start(source), errors.UnsupportedOperationError);
+  assert.equal(stop.mock.callCount(), 0);
+});
+
+test('a failed encoder does not block managed app termination or activation', async (t) => {
+  const driver = new ApkSimDriver();
+  let running = true;
+  driver.queryAppState = async () => (running ? 4 : 1);
+  driver.process = {
+    path: '',
+    pid: undefined,
+    display: undefined,
+    isInstalled: async () => true,
+    stop: async () => {},
+    terminate: async () => {
+      running = false;
+    },
+    restart: async () => {
+      running = true;
+    },
+  };
+  t.mock.method(ScreenRecorder.prototype, 'finish', async () => {
+    throw Error('encoder exited');
+  });
+  assert.equal(await driver.terminateApp('demo'), true);
+  assert.equal(running, false);
+  await driver.activateApp('demo');
+  assert.equal(running, true);
 });

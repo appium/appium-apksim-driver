@@ -72,11 +72,18 @@ export async function openBridge() {
       });
       socket.setTimeout(SOCKET_TIMEOUT_MS);
       socket.write(js.replaceAll('\n', ' ') + '\n');
-      const reply = JSON.parse(await result);
+      const line = await result;
       socket.setTimeout(0);
-      if (reply?.stale) throw new errors.StaleElementReferenceError();
-      if (!reply || 'message' in reply)
-        throw new errors.JavaScriptError(reply?.message ?? 'WebView evaluation failed');
+      let reply;
+      try {
+        reply = JSON.parse(line);
+      } catch (err) {
+        throw new errors.JavaScriptError('Malformed WebView reply', err as Error);
+      }
+      if (!reply || typeof reply !== 'object' || Array.isArray(reply))
+        throw new errors.JavaScriptError('WebView evaluation failed');
+      if (reply.stale) throw new errors.StaleElementReferenceError();
+      if ('message' in reply) throw new errors.JavaScriptError(String(reply.message));
       return reply.value ?? null;
     },
   };

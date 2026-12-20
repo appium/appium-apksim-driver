@@ -282,8 +282,10 @@ and `mobile: stopRecordingScreen` through W3C Execute Script. Pass options
 directly in the first argument, without an `options` wrapper. It keeps one temporary MP4 per session. Stopping returns Base64
 or uploads to `remotePath` through Appium support (default PUT). Starting
 again returns the previous recording unless `forceRestart` discards it.
-A time limit or app termination finalizes the file for the next stop.
-Deleting the session discards it. There is no audio or Android
+Reaching the time limit or calling `terminateApp` finalizes the file for
+the next stop. If the encoder fails, the driver logs a warning and continues
+the app lifecycle operation. The next recording stop reports the error.
+Deleting the session discards any pending recording. There is no audio or Android
 `bugReport` overlay. WebView-only instrumentation lacks a control socket.
 
 - **Headless (default)** streams PNGs to FFmpeg with backpressure, targeting
@@ -302,8 +304,10 @@ Deleting the session discards it. There is no audio or Android
   writes H.264 MP4 at up to 15 fps and manages its own bit rate. Separate
   dialog windows are outside this filter.
 
-Use `timeLimit` (1–1800 seconds, default 180), `videoSize` (even WIDTHxHEIGHT)
-and optionally `bitRate` (bits/s, FFmpeg only). FFmpeg needs libx264.
+Use `timeLimit` (1–1800 seconds, default 180) and `videoSize` (WIDTHxHEIGHT
+with even dimensions from 2 to 4096). FFmpeg needs libx264 and accepts
+`bitRate` (1–100,000,000 bits/s, default 4,000,000). Numeric strings are
+accepted for the time limit and bit rate.
 Window capture is opt-in at launch. Keep window geometry fixed during capture.
 
 ### Recording cost

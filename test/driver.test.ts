@@ -317,5 +317,7 @@ test('element screenshots preserve the full PNG or crop the current frame with a
     assert.deepEqual([crop.width, crop.height], [2, 2]);
     assert.deepEqual(crop.data, Buffer.concat([image.data.subarray(20, 28), image.data.subarray(36, 44)]));
   }
-  assert.equal(captures, 5);
+  frame = PNG.sync.write(new PNG({width: 2, height: 2}));
+  await assert.rejects(capture('panel'), {name: 'UnableToCaptureScreen'});
+  assert.equal(captures, 6);
 });

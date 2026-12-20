@@ -17,7 +17,6 @@ import {
   LOGCAT_LINES,
   MAX_WINDOW_DIMENSION,
   NATIVE_CONTEXT,
-  SENSOR_POSES,
 } from './constants.js';
 import {ScreenRecorder} from './recording.js';
 import type {ControlSocket} from './socket.js';
@@ -62,10 +61,7 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
       await this.command(night ? 'night yes' : 'night no');
       await this.waitForWindow();
     }
-    if (pose) {
-      if (!SENSOR_POSES.includes(pose)) throw new errors.InvalidArgumentError('Unknown sensor pose');
-      await this.command('sensor pose ' + pose);
-    }
+    if (pose) await this.command('sensor pose ' + pose);
   }
 
   async waitForWindow() {
@@ -214,7 +210,8 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
       throw new errors.InvalidArgumentError('Package is not installed: ' + appId);
     const running = state === APP_STATE.FOREGROUND;
     if (activate === running) return false;
-    await this.recorder.finish();
+    // A failed encoder must not block app recovery. stopRecordingScreen still reports the error.
+    await this.recorder.finish().catch((err) => this.log.warn(String(err)));
     this.closeControl();
     this.resetElements();
     this.lastLogLines = undefined;

@@ -61,7 +61,7 @@ CLI 1.1.17205650, API 37 and WSL 2. These are functional checks. The
 | --- | --- | --- |
 | `app`, `appPackage`, `appActivity` | Matched | The fixture opened its non-launcher `.LifecycleActivity` with all three supplied. Use a local standalone APK. |
 | `appWaitPackage`, `appWaitActivity`, `appWaitDuration` | Matched | The package and `.Missing,*.LifecycleActivity` matched within 10 seconds. ApkSim starts this wait after simulator startup. |
-| `autoLaunch: false` | Matched | With `appPackage`, the package was installed in state 1. Activation opened its launcher in state 4. |
+| `autoLaunch: false` | Matched | With `appPackage`, the package was installed in state 1. Activation opened its launcher in state 4. [Initial activity waits](native.md#managed-session-capabilities) apply only to automatic launch. |
 | `noReset: true` | Matched | The saved counter survived across sessions. Managed ApkSim closes the process on session deletion. |
 | Omitted `noReset`, `forceAppLaunch`, `shouldTerminateApp` | Partial | ApkSim preserves the named instance by default and owns its managed process. Set `noReset` explicitly. The lifecycle test sets the two process flags only on UA2. |
 | `noReset: false`, `fullReset: true` | Partial | Both opened with a zero counter. ApkSim discards a temporary instance. Existing data can reappear in a later named session. Full reset requires an APK. |

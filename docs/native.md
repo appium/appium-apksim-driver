@@ -40,6 +40,13 @@ These options apply to managed sessions. For `appium:apksimWebView` and
 | `appium:apksimNightMode` | true or false |
 | `appium:apksimSensorPose` | portrait, reverse-portrait, landscape, reverse-landscape, flat, face-down |
 
+Activity waits apply to the initial automatic launch. With
+`appium:autoLaunch: false`, the driver installs a supplied APK or checks
+the installed package. A later `activateApp` opens the launcher activity.
+It does not select `appActivity` or repeat the initial activity wait.
+The driver validates the profile and sensor pose before installation,
+including for deferred launches.
+
 ## App lifecycle
 
 Managed native sessions support `isAppInstalled` and report state 0 for
@@ -70,6 +77,10 @@ For shared tests, set `appium:settings[disableIdLocatorAutocompletion]` to
   including `packageName` and `index`, return the WebDriver `unknown command`
   error. Use `package` for the package name. The XML still exposes `index`
   and uses the original attribute names and values for XPath.
+
+If resizing or rotating the display moves an element outside the captured
+frame, the element screenshot command returns `unable to capture screen`.
+Wait for the layout to settle and locate the element again.
 
 ## Native windows
 
@@ -161,6 +172,7 @@ Follow the [Compose setup](testing.md#run-the-same-ruby-test-on-both-drivers), t
 ```ruby
 require 'base64'
 
+# ApkSim
 driver.execute_script('mobile: startRecordingScreen', {videoSize: '540x1200', timeLimit: 30})
 # Perform actions here.
 video = driver.execute_script('mobile: stopRecordingScreen')
@@ -172,6 +184,12 @@ dedicated recording endpoints. The [Ruby example](../examples/recording.rb)
 uses `mobile: startMediaProjectionRecording` and `mobile: stopMediaProjectionRecording`
 on UiAutomator2 (Android 10+). MediaProjection uses `resolution` and
 `maxDurationSec` and may include internal audio.
+
+Start recording while the app is running. After `terminateApp`, call
+`mobile: stopRecordingScreen` to retrieve the clip before deleting the
+session. If you need another recording, activate the app first.
+Use a JSON boolean for `forceRestart`. Setting it to true discards the
+previous clip when restarting.
 
 Headless ApkSim targets 2 fps. For smoother capture set `APKSIM_WINDOW=1`
 in the example. See [platform requirements, limitations and timings](architecture.md#screen-recording-options).

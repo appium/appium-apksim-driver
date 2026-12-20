@@ -29,6 +29,7 @@ import {
   DEVICE_PROFILES,
   LAUNCH_COMMAND_TIMEOUT_MS,
   LAUNCH_TIMEOUT_MS,
+  SENSOR_POSES,
   WEBVIEW_RUNNER,
 } from './constants.js';
 import {startDisplay} from './display.js';
@@ -54,7 +55,13 @@ function createSim(instance: string) {
   return ApkSim.create({instance, androidCli: process.env.ANDROID_CLI, execTimeout: CLI_TIMEOUT_MS});
 }
 
-export function appOptions({app, appPackage, appActivity, apksimProfile}: LaunchOptions): StartAppOptions {
+export function appOptions(opts: LaunchOptions): StartAppOptions {
+  const {app, appPackage, appActivity, apksimProfile, apksimSensorPose} = opts;
+  if (opts.autoLaunch === false && !appPackage)
+    throw new ApkSimArgumentError('autoLaunch=false requires appPackage');
+  if (opts.fullReset && !app) throw new ApkSimArgumentError('fullReset requires a standalone APK');
+  if (apksimSensorPose != null && !SENSOR_POSES.includes(apksimSensorPose))
+    throw new ApkSimArgumentError('Unknown sensor pose');
   if (apksimProfile != null && !DEVICE_PROFILES.includes(apksimProfile))
     throw new ApkSimArgumentError('Unsupported apksim profile');
   if (appPackage && !/^\w+(?:\.\w+)*$/.test(appPackage)) throw new ApkSimArgumentError('Invalid appPackage');
@@ -125,11 +132,13 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
   let display: Awaited<ReturnType<typeof startDisplay>> | undefined;
   const release = async () => {
     reservedInstances.delete(instance);
-    await display?.stop();
-    if (cleanDir) await fs.rimraf(cleanDir);
+    try {
+      await display?.stop();
+    } finally {
+      if (cleanDir) await fs.rimraf(cleanDir);
+    }
   };
   try {
-    if (opts.fullReset && !opts.app) throw new ApkSimArgumentError('fullReset requires a standalone APK');
     // --fresh also wipes unrelated packages. Isolate clean sessions instead.
     if (opts.noReset === false || opts.fullReset) {
       if (!target.app) {
@@ -150,10 +159,9 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
       startAndWait(sim, path, {...options, env, window: opts.apksimWindow}, runnerReady);
     let active: Awaited<ReturnType<typeof startApp>> | undefined;
     if (opts.autoLaunch === false) {
-      if (!opts.appPackage) throw new ApkSimArgumentError('autoLaunch=false requires appPackage');
       await ensureStopped(path);
       if (target.app) await sim.install(target.app);
-      if (!(await isInstalled(opts.appPackage)))
+      if (!(await isInstalled(opts.appPackage!)))
         throw new ApkSimArgumentError('Package is not installed: ' + opts.appPackage);
     } else {
       active = await startApp(target);

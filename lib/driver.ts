@@ -442,6 +442,9 @@ export class ApkSimDriver extends DeviceDriver {
       return frame.toString('base64');
     }
     const image = PNG.sync.read(frame);
+    if (left < 0 || top < 0 || left + width > image.width || top + height > image.height) {
+      throw new errors.UnableToCaptureScreen('Element bounds exceed the current screenshot');
+    }
     const crop = new PNG({width, height});
     PNG.bitblt(image, crop, left, top, width, height, 0, 0);
     return PNG.sync.write(crop, {...CROP_PNG_OPTIONS}).toString('base64');
@@ -680,6 +683,8 @@ export class ApkSimDriver extends DeviceDriver {
     const options = recordingArgs('mobile: startRecordingScreen', args);
     if (this.opts.apksimWebViewRunner)
       throw new errors.UnsupportedOperationError('Recording requires a native socket');
+    if (this.process && !this.process.pid)
+      throw new errors.UnsupportedOperationError('Activate the managed app before recording');
     return this.recorder.start(
       {
         command: (line) => this.command(line),

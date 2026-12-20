@@ -49,6 +49,14 @@ try {
     await wait(2200);
     check(await stop());
     assert.equal(await stop(), '');
+
+    // A rejected restart must leave the last finalized clip available for retrieval.
+    await start({videoSize: '540x1200'});
+    await wait(1000);
+    assert.equal(await cmd('/appium/device/terminate_app', {appId: 'dev.example.simcheck'}), true);
+    await assert.rejects(start({forceRestart: true}), {code: 'unsupported operation'});
+    check(await stop());
+    console.log('PASS recording retained after app termination');
   }
 } finally {
   await close();
