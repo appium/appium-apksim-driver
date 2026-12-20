@@ -33,6 +33,8 @@ if [[ "$AUTOMATION_NAME" == UiAutomator2 ]]; then
   # Match phone-bars so bounds are comparable without coordinate offsets.
   adb shell wm size 1080x2400
   adb shell wm density 420
+  # Show the software keyboard even when the AVD has a hardware keyboard.
+  adb shell settings put secure show_ime_with_hard_keyboard 1
   adb shell input keyevent 82
 else
   export DROIDSIM_WEBVIEW=1 LIBGL_ALWAYS_SOFTWARE=1

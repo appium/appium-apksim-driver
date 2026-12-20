@@ -103,7 +103,9 @@ exit and ignores the optional UA2 timeout. `mobile: hideKeyboard` and
 Orientation and window resizing use the simulator display. Resizing requires
 both dimensions (1–4096 px) with the window at the origin. Keyboard visibility
 reflects the host IME request. Hide sends Escape when requested and verifies
-the result. Native Android alerts support text, accept and dismiss using
+the result. The app must handle Escape to dismiss the keyboard. If the IME
+remains visible, the driver reports an unsupported operation. Sending Back
+could close the activity. Native Android alerts support text, accept and dismiss using
 framework resource IDs. Custom dialogs may need ordinary element commands.
 Selenium log endpoints expose up to 500 recent logcat lines per read with
 retrieval timestamps. Repeated reads compare overlapping log buffers.

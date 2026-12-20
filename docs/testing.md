@@ -40,6 +40,16 @@ from a separate terminal.
 [examples/compose.rb](../examples/compose.rb) uses `appium_lib_core` with one
 test body. It checks the foreground activity and package, element state,
 page source, mobile and W3C pinches, a swipe, Japanese input, XPath and clear.
+The same test calls `mobile: isAppInstalled`, `mobile: queryAppState`,
+`mobile: terminateApp` and `mobile: activateApp` to verify that the app goes
+from foreground to stopped and back. It finds the editor again after relaunch.
+
+For `mobile: isKeyboardShown` and `mobile: hideKeyboard`, the test waits for
+the keyboard to appear and verifies that it disappears. The Compose fixture
+handles Escape to dismiss the keyboard on ApkSim. Enable the on-screen
+keyboard on the Android emulator even if a hardware keyboard is attached,
+as [CI does](../test/ci/run.sh).
+
 Set `APKSIM_APP` to the absolute path of the Compose APK **on the Appium
 server**. Both runs start with clean fixture data.
 

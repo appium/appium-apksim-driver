@@ -15,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -54,10 +56,20 @@ class MainActivity : ComponentActivity() {
 private fun Screen(result: MutableState<String>) {
     var text by remember { mutableStateOf("") }
     var status by result
+    val keyboard = LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.padding(16.dp)) {
         BasicText(status, Modifier.testTag("status").height(40.dp))
         BasicTextField(text, { text = it }, singleLine = true,
             modifier = Modifier.fillMaxWidth().height(56.dp).testTag("editor")
+                // ApkSim requests dismissal via Escape because Back can close the activity.
+                .onPreviewKeyEvent { event ->
+                    if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) {
+                        false
+                    } else {
+                        keyboard?.hide()
+                        true
+                    }
+                }
                 .background(Color.LightGray).padding(12.dp))
         BasicText("Submit", Modifier.fillMaxWidth().height(52.dp).testTag("submit")
             .semantics { contentDescription = "Send" }
