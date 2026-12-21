@@ -1,0 +1,176 @@
+name: Android compatibility
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.9.1'
+      - uses: android-actions/setup-android@v4
+      - name: Build Compose and WebView fixtures
+        run: |
+          sdkmanager "platforms;android-35" "platforms;android-37.0" "build-tools;36.0.0"
+          mkdir -p .lab/build
+          keytool -genkeypair -keystore .lab/build/test.keys -storepass android -keypass android -alias debug -keyalg RSA -dname CN=Test -validity 30
+          gradle -p test/fixtures/compose assembleDebug
+          export TEST_KEYSTORE="$PWD/.lab/build/test.keys" TEST_STORE_PASS=android
+          bash test/webview/build.sh fixtures
+          cp test/fixtures/compose/build/outputs/apk/debug/compose-check-debug.apk fixtures/compose.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-fixtures
+          path: fixtures/*.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  wsl:
+    name: ApkSim (Windows x64, WSL 2)
+    needs: fixtures
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-fixtures
+          path: fixtures
+      - name: Start Ubuntu 24.04 on WSL 2
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          wsl --set-default-version 2
+          wsl --install --web-download --no-launch -d Ubuntu-24.04
+          wsl -d Ubuntu-24.04 -u root -- uname -r
+      - name: Run ApkSim inside WSL 2
+        run: wsl -d Ubuntu-24.04 -u root -- bash test/ci/wsl.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-ApkSim-wsl
+          path: compose.xml
+          retention-days: 1
+          if-no-files-found: error
+
+  test:
+    needs: fixtures
+    name: ${{ matrix.driver }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - driver: ApkSim
+            os: ubuntu-24.04
+            platform: linux_x86_64
+          - driver: ApkSim
+            os: macos-15
+            platform: darwin_arm64
+          - driver: UiAutomator2
+            os: ubuntu-24.04
+    env:
+      AUTOMATION_NAME: ${{ matrix.driver }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # Both benchmarks import the driver's W3C constants. UA2 runs its own pinned server.
+      - name: Install dependencies with the minimum supported Appium
+        if: matrix.driver == 'ApkSim' && runner.os == 'Linux'
+        run: npm install --no-save appium@4.0.0
+      - run: npm install
+        if: matrix.driver != 'ApkSim' || runner.os != 'Linux'
+      - name: Build the driver
+        run: npm run build
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-fixtures
+          path: fixtures
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - uses: android-actions/setup-android@v4
+        if: matrix.driver == 'UiAutomator2'
+      - name: Set up Appium environment
+        if: matrix.driver == 'UiAutomator2'
+        run: echo "APPIUM_HOME=$RUNNER_TEMP/appium-home" >> "$GITHUB_ENV"
+      - name: Install Linux graphics and recording tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri ffmpeg xvfb xauth x11-utils
+      - name: Prepare macOS recording
+        if: runner.os == 'macOS'
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          xcrun swiftc -typecheck macos/record.swift
+      - name: Install UiAutomator2 on Appium 3 and create API 35 emulator
+        if: matrix.driver == 'UiAutomator2'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ua2" appium@3.4.2
+          "$RUNNER_TEMP/ua2/node_modules/.bin/appium" driver install uiautomator2@7.0.0
+          echo "$RUNNER_TEMP/ua2/node_modules/.bin" >> "$GITHUB_PATH"
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "platform-tools" "$image"
+          echo no | avdmanager create avd -n compose -k "$image" -d pixel_2
+          echo "ANDROID_SERIAL=emulator-5554" >> "$GITHUB_ENV"
+      - name: Run shared Ruby Compose, WebView and recording tests
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: bash test/ci/run.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-${{ matrix.driver }}-${{ matrix.os }}
+          path: compose.xml
+          retention-days: 1
+          if-no-files-found: error
+
+  compare:
+    name: Compare Compose Page Sources
+    needs: [test, wsl]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: source-*
+          path: sources
+      - run: |
+          node test/ci/compare-source.mjs \
+            sources/source-UiAutomator2-ubuntu-24.04/compose.xml \
+            sources/source-ApkSim-ubuntu-24.04/compose.xml \
+            sources/source-ApkSim-macos-15/compose.xml \
+            sources/source-ApkSim-wsl/compose.xml

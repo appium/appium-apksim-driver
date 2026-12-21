@@ -3,10 +3,10 @@ import {test} from 'node:test';
 
 import {PNG} from 'pngjs';
 
-import {type Source, parseTouch} from '../lib/actions.js';
-import {ApkSimDriver} from '../lib/driver.js';
-import {request, socketPath} from '../lib/socket.js';
-import {snapshot, type View} from '../lib/source.js';
+import {type Source, parseTouch} from '../../lib/actions.js';
+import {ApkSimDriver} from '../../lib/driver.js';
+import {request, socketPath} from '../../lib/socket.js';
+import {snapshot, type View} from '../../lib/source.js';
 
 test('rejects invalid instances and multiline commands', async () => {
   assert.throws(() => socketPath('../demo'), {name: 'InvalidArgumentError'});

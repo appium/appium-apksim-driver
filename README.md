@@ -1,6 +1,6 @@
 # @appium/apksim-driver
 
-[![Android compatibility](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml)
+[![Driver tests](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml)
 
 Run Android UI tests against the Android CLI APK simulator (ApkSim) with
 Appium 4. The driver launches apps through the CLI and sends native commands
@@ -21,7 +21,7 @@ on that host.
 | Component | Supported configuration |
 | --- | --- |
 | Host | Linux x64, macOS arm64 (Apple silicon), or Linux x64 inside WSL 2 |
-| Node.js | 22.22.2+ on 22.x, 24.15+ on 24.x, or 26+. CI uses Node.js 24. |
+| Node.js | 22.22.2+ on 22.x, 24.15+ on 24.x, or 26+. Unit tests run on all three lines. Android E2E uses Node.js 24. |
 | Appium | 4.0.0 or later in the 4.x series. The checkout includes Appium as a development dependency. |
 | [Android CLI](https://developer.android.com/tools/agents/android-cli/download) | Install a build with the experimental ApkSim command. CI uses 1.1.17205650. |
 

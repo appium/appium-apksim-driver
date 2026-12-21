@@ -35,7 +35,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "pretest": "node scripts/check-version.mjs",
-    "test": "npm run build && node --test build/test/*.test.js",
+    "test": "npm run build && node --test build/test/unit/*.test.js build/test/integration/*.test.js",
+    "test:unit": "npm run build && node --test build/test/unit/*.test.js",
+    "test:integration": "npm run build && node --test build/test/integration/*.test.js",
     "preversion": "node scripts/check-version.mjs",
     "prepack": "node scripts/check-version.mjs && npm run build",
     "lint": "oxlint -c oxlint.config.mjs lib test",

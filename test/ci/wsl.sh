@@ -25,7 +25,7 @@ tar -xf "$node.tar.xz" -C "$HOME/node" --strip-components=1
 export GEM_HOME="$HOME/gems"
 export PATH="$GEM_HOME/bin:$PATH"
 npm install
-npm test
+npm run build
 AUTOMATION_NAME=ApkSim PLATFORM=linux_x86_64 bash test/ci/run.sh
 WSL
 cp compose.xml "$workspace/compose.xml"

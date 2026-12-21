@@ -7,8 +7,8 @@ import {join} from 'node:path';
 import {test, type TestContext} from 'node:test';
 import {setTimeout as wait} from 'node:timers/promises';
 
-import {MAX_RESPONSE_BYTES} from '../lib/constants.js';
-import {ControlSocket} from '../lib/socket.js';
+import {MAX_RESPONSE_BYTES} from '../../lib/constants.js';
+import {ControlSocket} from '../../lib/socket.js';
 
 async function fixture(t: TestContext, idleMs = 5000, maxAgeMs = 10000) {
   const id = randomUUID();

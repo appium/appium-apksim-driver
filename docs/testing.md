@@ -2,9 +2,16 @@
 
 [Install the driver](../README.md#install-and-run) · [WebView tests](webview.md#run-the-shared-ruby-webview-test) · [Benchmark instructions](../test/bench/README.md)
 
-Run commands from the repository root. Use `npm test` to rebuild the
-driver and run its unit tests. Both use [strict TypeScript](../tsconfig.json). For integration tests, use a
-dedicated test instance or Android emulator.
+Run commands from the repository root after `npm install`. Each command builds
+the driver and tests with [strict TypeScript](../tsconfig.json).
+
+| Command | Coverage |
+| --- | --- |
+| `npm run test:unit` | [Unit tests](../test/unit) without Android or a running Appium server |
+| `npm run test:integration` | [Host integration tests](../test/integration) for sockets, the WebView bridge, recording delivery and launcher processes |
+| `npm test` | Both suites, including the release version check |
+
+For Android end-to-end (E2E) tests, use a dedicated test instance or emulator.
 
 | Check | What you need |
 | --- | --- |
@@ -150,8 +157,12 @@ commands are supported.
 
 ## Test environments
 
-The [Android compatibility workflow](../.github/workflows/test.yml) runs on pull requests,
-pushes to `main` and manual dispatch. It builds the test APKs once on
+The [driver workflow](../.github/workflows/test.yml) runs on pull requests,
+pushes to `main` and manual dispatch. It checks unit tests on Node.js 22.22.2,
+24 and 26 and runs both suites on Linux, macOS and Windows with Node.js 24.
+
+The [Android E2E workflow](../.github/workflows/e2e.yml) runs only on pull requests.
+New commits cancel the previous run for the same PR. It builds the test APKs once on
 Ubuntu and shares them across the four Android jobs. Each job runs the
 Ruby Compose, WebView and recording examples. The Compose and WebView
 tests change only capabilities. The recording example selects the driver's
@@ -184,5 +195,5 @@ this to the client as `session not created` with the original message.
 - For `Could not find the Android CLI executable`, check `ANDROID_CLI` and
   `PATH` in the Appium server's environment.
 
-The [launcher test](../test/launcher.test.ts) exercises the real platform
+The [launcher test](../test/integration/launcher.test.ts) exercises the real platform
 check on Windows and simulates an unsupported host elsewhere.
