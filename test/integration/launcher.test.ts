@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {ApkSim, ApkSimEnvironmentError} from '@appium/apksim';
 import {errors} from 'appium/driver.js';
 
-import {launch, launchFailure} from '../lib/launch.js';
+import {launch, launchFailure} from '../../lib/launch.js';
 
 test('reports unsupported hosts through @appium/apksim', async (t) => {
   // Exercise the real host check on Windows. Simulate an unsupported host elsewhere.

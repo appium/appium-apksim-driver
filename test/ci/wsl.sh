@@ -16,8 +16,8 @@ cd /home/tester/driver
 runuser -u tester -- bash <<'WSL'
 set -euo pipefail
 export PATH="$HOME/node/bin:/usr/local/bin:/usr/bin:/bin"
-node=node-v24.15.0-linux-x64
-url=https://nodejs.org/dist/v24.15.0
+node="node-v${WSL_NODE_VERSION}-linux-x64"
+url="https://nodejs.org/dist/v$WSL_NODE_VERSION"
 curl -fsSL --retry 3 "$url/$node.tar.xz" -o "$node.tar.xz"
 curl -fsSL --retry 3 "$url/SHASUMS256.txt" | grep " $node.tar.xz$" | sha256sum -c -
 mkdir "$HOME/node"
@@ -25,7 +25,7 @@ tar -xf "$node.tar.xz" -C "$HOME/node" --strip-components=1
 export GEM_HOME="$HOME/gems"
 export PATH="$GEM_HOME/bin:$PATH"
 npm install
-npm test
+npm run build
 AUTOMATION_NAME=ApkSim PLATFORM=linux_x86_64 bash test/ci/run.sh
 WSL
 cp compose.xml "$workspace/compose.xml"

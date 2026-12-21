@@ -2,9 +2,16 @@
 
 [Install the driver](../README.md#install-and-run) · [WebView tests](webview.md#run-the-shared-ruby-webview-test) · [Benchmark instructions](../test/bench/README.md)
 
-Run commands from the repository root. Use `npm test` to rebuild the
-driver and run its unit tests. Both use [strict TypeScript](../tsconfig.json). For integration tests, use a
-dedicated test instance or Android emulator.
+Run commands from the repository root after `npm install`. Each command builds
+the driver and tests with [strict TypeScript](../tsconfig.json).
+
+| Command | Coverage |
+| --- | --- |
+| `npm run test:unit` | [Unit tests](../test/unit) without Android or a running Appium server |
+| `npm run test:integration` | [Host integration tests](../test/integration) for sockets, the WebView bridge, recording delivery and launcher processes |
+| `npm test` | Both suites, including the release version check |
+
+For Android end-to-end (E2E) tests, use a dedicated test instance or emulator.
 
 | Check | What you need |
 | --- | --- |
@@ -150,8 +157,12 @@ commands are supported.
 
 ## Test environments
 
-The [Android compatibility workflow](../.github/workflows/test.yml) runs on pull requests,
-pushes to `main` and manual dispatch. It builds the test APKs once on
+The [driver workflow](../.github/workflows/test.yml) runs on pull requests,
+pushes to `main` and manual dispatch. It checks unit tests on Node.js 22.22.2,
+24 and 26 and runs both suites on Linux, macOS and Windows with Node.js 24.
+
+The [Android E2E workflow](../.github/workflows/e2e.yml) runs only on pull requests.
+New commits cancel the previous run for the same PR. It builds the test APKs once on
 Ubuntu and shares them across the four Android jobs. Each job runs the
 Ruby Compose, WebView and recording examples. The Compose and WebView
 tests change only capabilities. The recording example selects the driver's
@@ -170,6 +181,41 @@ The WSL job checks the Linux kernel version and runs Node.js, Ruby, Appium
 and Android CLI inside the distribution. Performance results vary by host.
 See [benchmark setups](comparisons.md) before comparing runs.
 
+## Configuring Android CI
+
+The [E2E workflow](../.github/workflows/e2e.yml) lists the defaults in its
+top-level `env` block. Set a GitHub Actions repository variable of the same
+name to override a default. For example, set `EMULATOR_API` to `36` to
+change the UiAutomator2 emulator without changing the fixture builds.
+Remove the override to restore the checked-in value.
+
+| Component | Variables |
+| --- | --- |
+| Emulator system image and hardware | `EMULATOR_API`, `EMULATOR_TARGET`, `EMULATOR_ABI`, `EMULATOR_DEVICE` |
+| WebView SDK and build tools | `ANDROID_PLATFORM` (e.g. `android-35`), `BUILD_TOOLS` |
+| Compose compile SDK and build environment | `COMPOSE_SDK` (e.g. `37.0`), `JAVA_VERSION`, `GRADLE_VERSION` |
+| ApkSim and benchmarks | Change `ANDROID_CLI_VERSION`, `ANDROID_CLI_LINUX_SHA256` and `ANDROID_CLI_MACOS_SHA256` together. WSL uses the Linux checksum. |
+| Runtimes and Ruby client | `NODE_VERSION`, `WSL_NODE_VERSION` (full release), `RUBY_VERSION`, `APPIUM_LIB_CORE_VERSION`. WSL uses Ubuntu's Ruby package. |
+| Appium servers and comparison driver | `MIN_APPIUM_VERSION` (also used by the Linux host tests), `UA2_APPIUM_VERSION`, `UA2_DRIVER_VERSION` |
+
+The Android CLI build determines the ApkSim runtime. The emulator API
+setting applies only to the Android Emulator.
+
+## PR performance reports
+
+The Android workflow compares the PR merge build with the exact base commit
+on one Ubuntu x64 runner. Both drivers attach to the same live Compose app.
+The [paired benchmark](../test/bench/paired.mjs) warms up both builds, then
+alternates their order across four rounds of 25 requests per operation.
+The table shows median and p95 HTTP latency in milliseconds. A positive
+median change means a slower PR. Timings alone never fail the check.
+
+Find the table in the Actions job summary and download the raw JSON lines
+from the `apksim-latency` artifact for 14 days. For same-repository PRs,
+the workflow updates one comment per PR. Fork and Dependabot runs use
+the summary and artifact only. New runs measure both revisions again.
+Stored samples are available for investigation and never supply the baseline.
+
 ## Diagnosing Windows launch failures
 
 A successful driver registration on native Windows only verifies that
@@ -184,5 +230,5 @@ this to the client as `session not created` with the original message.
 - For `Could not find the Android CLI executable`, check `ANDROID_CLI` and
   `PATH` in the Appium server's environment.
 
-The [launcher test](../test/launcher.test.ts) exercises the real platform
+The [launcher test](../test/integration/launcher.test.ts) exercises the real platform
 check on Windows and simulates an unsupported host elsewhere.

@@ -3,10 +3,10 @@ import {test} from 'node:test';
 
 import {PNG} from 'pngjs';
 
-import {type Source, parseTouch} from '../lib/actions.js';
-import {ApkSimDriver} from '../lib/driver.js';
-import {request, socketPath} from '../lib/socket.js';
-import {snapshot, type View} from '../lib/source.js';
+import {type Source, parseTouch} from '../../lib/actions.js';
+import {ApkSimDriver} from '../../lib/driver.js';
+import {request, socketPath} from '../../lib/socket.js';
+import {snapshot, type View} from '../../lib/source.js';
 
 test('rejects invalid instances and multiline commands', async () => {
   assert.throws(() => socketPath('../demo'), {name: 'InvalidArgumentError'});
@@ -364,4 +364,21 @@ test('WebView rejects mixed special keys before sending any text', async () => {
   const driver = new ApkSimDriver();
   driver.context = 'WEBVIEW_demo';
   await assert.rejects(driver.setValue(['hello', '\uE007'], 'field'), {name: 'UnsupportedOperationError'});
+});
+
+test('Appium dispatches commands from every mixin on the same session', async (t) => {
+  const {driver} = fixture();
+  t.after(() => driver.deleteSession());
+  const commands: string[] = [];
+  driver.command = async (line) => {
+    commands.push(line);
+    return Buffer.from('frame');
+  };
+  const [id] = Object.values(await driver.findElOrEls('id', 'count', false));
+  assert.equal(await driver.executeCommand('getCurrentContext'), 'NATIVE_APP');
+  assert.equal(await driver.executeCommand('getText', id), 'A & B');
+  assert.equal(await driver.executeCommand('getScreenshot'), Buffer.from('frame').toString('base64'));
+  driver.focusEditor = async () => ({class: 'android.widget.EditText', text: 'test'});
+  await driver.executeCommand('clear', id);
+  assert.deepEqual(commands, ['screenshot', 'input delete 4 4']);
 });

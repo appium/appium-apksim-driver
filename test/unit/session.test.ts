@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {test} from 'node:test';
 
-import {NATIVE_CONTEXT, NATIVE_STRATEGIES} from '../lib/constants.js';
-import {ApkSimDriver} from '../lib/driver.js';
-import {appOptions} from '../lib/launch.js';
+import {NATIVE_CONTEXT, NATIVE_STRATEGIES} from '../../lib/constants.js';
+import {ApkSimDriver} from '../../lib/driver.js';
+import {appOptions} from '../../lib/launch.js';
 
 const appPackage = 'dev.example.demo';
 const apksimInstance = 'test';

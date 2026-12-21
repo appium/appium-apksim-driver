@@ -5,8 +5,8 @@ import {connect} from 'node:net';
 import {test, type TestContext} from 'node:test';
 import {setTimeout as wait} from 'node:timers/promises';
 
-import {MAX_RESPONSE_BYTES, WEBVIEW_SCRIPT_TIMEOUT_MS, WEBVIEW_REPLY_GRACE_MS} from '../lib/constants.js';
-import {openBridge} from '../lib/webview.js';
+import {MAX_RESPONSE_BYTES, WEBVIEW_SCRIPT_TIMEOUT_MS, WEBVIEW_REPLY_GRACE_MS} from '../../lib/constants.js';
+import {openBridge} from '../../lib/webview.js';
 
 const unix = {skip: process.platform === 'win32', timeout: 15000};
 

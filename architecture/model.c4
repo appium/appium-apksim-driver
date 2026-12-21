@@ -6,6 +6,10 @@ model {
       description 'Validate W3C input and translate supported gestures'
       metadata { paths 'lib/actions.ts' }
     }
+    commands = component 'Command mixins' {
+      description 'Implement context, element, input and screenshot commands'
+      metadata { paths 'lib/commands/**/*.ts' }
+    }
     constants = component 'constants.ts' {
       description 'Define capabilities, limits and command maps'
       metadata { paths 'lib/constants.ts' }
@@ -59,6 +63,13 @@ model {
   appium-apksim-driver.device -> appium-apksim-driver.socket
   appium-apksim-driver.device -> appium-apksim-driver.source
   appium-apksim-driver.display -> appium-apksim-driver.constants
+  appium-apksim-driver.commands -> appium-apksim-driver.actions
+  appium-apksim-driver.commands -> appium-apksim-driver.constants
+  appium-apksim-driver.commands -> appium-apksim-driver.device
+  appium-apksim-driver.commands -> appium-apksim-driver.elements
+  appium-apksim-driver.commands -> appium-apksim-driver.source
+  appium-apksim-driver.commands -> appium-apksim-driver.webview
+  appium-apksim-driver.driver -> appium-apksim-driver.commands
   appium-apksim-driver.driver -> appium-apksim-driver.elements
   appium-apksim-driver.driver -> appium-apksim-driver.gestures
   appium-apksim-driver.elements -> appium-apksim-driver.constants
