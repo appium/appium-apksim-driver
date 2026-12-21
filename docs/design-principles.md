@@ -30,6 +30,14 @@ command only for a concrete use case. For example, shared clients query
 the foreground app through `mobile: getCurrentPackage` and
 `mobile: getCurrentActivity`. Avoid adding parallel HTTP routes for them.
 
+## Stabilize existing workflows before adding BiDi
+
+Prioritize reliable sessions and consistent behavior for existing WebDriver
+commands. Defer design and implementation of WebDriver BiDi features,
+including video streaming, until ApkSim itself reaches the release candidate
+(RC) stage or is otherwise close to a stable release. At that point, evaluate
+which BiDi features would benefit users.
+
 ## Preserve correctness when optimizing lookups
 
 Read a fresh view dump on every native lookup. A tap or scroll can change
