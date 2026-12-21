@@ -300,10 +300,13 @@ test('element screenshots preserve the full PNG or crop the current frame with a
   const decode = t.mock.method(PNG.sync, 'read');
   assert.deepEqual(await capture('panel'), frame);
   assert.equal(decode.mock.callCount(), 0);
-  decode.mock.restore();
+
   // A resize between the bounds lookup and the screenshot requires cropping even at (0, 0).
   frame = PNG.sync.write(new PNG({width: 5, height: 4}));
-  const resized = PNG.sync.read(await capture('panel'));
+  const partial = await capture('panel');
+  assert.equal(decode.mock.callCount(), 0);
+  decode.mock.restore();
+  const resized = PNG.sync.read(partial);
   assert.deepEqual([resized.width, resized.height], [4, 3]);
   frame = frame.subarray(0, -12);
   await assert.rejects(capture('panel'));

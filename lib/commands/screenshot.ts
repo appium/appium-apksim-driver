@@ -1,5 +1,6 @@
+import {Worker} from 'node:worker_threads';
+
 import {errors} from 'appium/driver.js';
-import {PNG} from 'pngjs';
 
 import {CROP_PNG_OPTIONS, NATIVE_CONTEXT, PNG_END, PNG_HEADER} from '../constants.js';
 import type {DeviceDriver} from '../device.js';
@@ -34,13 +35,23 @@ export function withScreenshotCommands<T extends DriverBase<Host>>(Base: T) {
       ) {
         return frame.toString('base64');
       }
-      const image = PNG.sync.read(frame);
-      if (left < 0 || top < 0 || left + width > image.width || top + height > image.height) {
-        throw new errors.UnableToCaptureScreen('Element bounds exceed the current screenshot');
-      }
-      const crop = new PNG({width, height});
-      PNG.bitblt(image, crop, left, top, width, height, 0, 0);
-      return PNG.sync.write(crop, {...CROP_PNG_OPTIONS}).toString('base64');
+      // Decode and encode away from the event loop shared by other sessions.
+      const worker = new Worker(new URL('./crop.js', import.meta.url), {
+        workerData: {frame, left, top, width, height, options: CROP_PNG_OPTIONS},
+      });
+      return new Promise<string>((resolve, reject) => {
+        worker.once('message', (result: string | null) => {
+          if (result === null) {
+            reject(new errors.UnableToCaptureScreen('Element bounds exceed the current screenshot'));
+          } else {
+            resolve(result);
+          }
+        });
+        worker.once('error', reject);
+        worker.once('exit', () =>
+          reject(new errors.UnableToCaptureScreen('Screenshot worker exited before returning a crop')),
+        );
+      });
     }
   };
 }
