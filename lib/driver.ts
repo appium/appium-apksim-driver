@@ -229,7 +229,7 @@ class SessionDriver extends DeviceDriver {
         }
         const full = activity?.startsWith('.') ? packageName + activity : activity;
         const activityReady =
-          !patterns || (full && patterns.some((pattern) => matchesActivity(packageName, full, pattern)));
+          !patterns || (full && patterns.some((pattern) => matchesActivity(packages ?? [packageName], full, pattern)));
         return activityReady ? {packageName} : undefined;
       },
       appWaitDuration,
@@ -428,15 +428,13 @@ class SessionDriver extends DeviceDriver {
   }
 }
 
-function matchesActivity(packageName: string, full: string, pattern: string) {
-  if (pattern.startsWith('.')) {
-    return posix.matchesGlob(full, packageName + pattern);
+function matchesActivity(packages: string[], full: string, pattern: string) {
+  if (!pattern.startsWith('.') && posix.matchesGlob(full, pattern)) {
+    return true;
   }
-  // Like appium-adb, also try an unqualified activity relative to the focused package.
-  return (
-    posix.matchesGlob(full, pattern) ||
-    (!pattern.startsWith(packageName + '.') && posix.matchesGlob(full, `${packageName}.${pattern}`))
-  );
+  // A build suffix can make the focused package differ from the activity's namespace.
+  const relative = pattern.startsWith('.') ? pattern : `.${pattern}`;
+  return packages.some((pkg) => !pattern.startsWith(pkg + '.') && posix.matchesGlob(full, pkg + relative));
 }
 
 // Appium passes execute-method arguments in the order declared in the map.
