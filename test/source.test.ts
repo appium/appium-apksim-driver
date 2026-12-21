@@ -335,3 +335,72 @@ test('custom RecyclerView rows use content to detect recycling', async () => {
   row.text = 'Replacement';
   await assert.rejects(driver.getText(entry), /stale/i);
 });
+
+test('limits XPath on the document and on scoped subtrees without rejecting literal text', async () => {
+  const {driver, row} = fixture();
+  row.text = '1 to 3';
+  const tree = await driver.tree();
+  for (const scope of [undefined, tree.all[0]]) {
+    for (const query of [
+      '//*[count(1 to 3) = 3]',
+      '//*[count((1) (: test :) to (4)) = 4]',
+      '//*[@text="' + 'a'.repeat(16384) + '"]',
+    ]) {
+      assert.throws(() => locate(tree, 'xpath', query, scope), {name: 'InvalidSelectorError'});
+    }
+    assert.equal(scope ? tree.scopedDocument : tree.root.document, undefined);
+    const literal = './/*[contains(@text,"1 to 3")]';
+    assert.equal(locate(tree, 'xpath', literal.padEnd(16384), scope).length, 1);
+    assert.throws(() => locate(tree, 'xpath', literal.padEnd(16385), scope), {name: 'InvalidSelectorError'});
+  }
+});
+
+for (const expression of [
+  'fontoxpath:evaluate("1 to 3", map{})',
+  'Q{http://fontoxml.com/fontoxpath}evaluate("1 t" || "o 3", map{})',
+  '"1 to 3" => fontoxpath:evaluate(map{})',
+  '"1 to 3" => Q{http://fontoxml.com/fontoxpath}evaluate(map{})',
+  'fontoxpath:evaluate#2("1 to 3", map{})',
+  'function-lookup(xs:QName("fn:count"), 1)',
+  'xs:QName("fn:count") => fn:function-lookup(1)',
+  'function-lookup#2',
+  'function-lookup(QName("http://fon" || "t" || "oxml.com/font" || "oxpath", "evaluate"), 2)("1 t" || "o 3", map{})',
+]) {
+  test('rejects dynamic XPath before constructing a DOM: ' + expression, async () => {
+    const tree = await fixture().driver.tree();
+    for (const scope of [undefined, tree.all[0]]) {
+      assert.throws(() => locate(tree, 'xpath', '//*[exists(' + expression + ')]', scope), {
+        name: 'InvalidSelectorError',
+        message: /FontoXPath extensions/,
+      });
+      assert.equal(scope ? tree.scopedDocument : tree.root.document, undefined);
+    }
+  });
+}
+
+test('allows standard function references and literal extension names', async () => {
+  const {row, driver} = fixture();
+  row.text = 'fontoxpath:evaluate function-lookup';
+  const tree = await driver.tree();
+  for (const query of [
+    '//*[fn:contains(@text, "fontoxpath:evaluate function-lookup")]',
+    '//*[@text => fn:contains("function-lookup")]',
+    '//*[fn:contains#2(@text, "function-lookup")]',
+  ]) {
+    assert.equal(locate(tree, 'xpath', query).length, 1);
+  }
+});
+
+test('DOM construction errors retain their original type', async () => {
+  const tree = await fixture().driver.tree();
+  const failure = new TypeError('view unavailable');
+  Object.defineProperty(tree.root, 'children', {
+    get() {
+      throw failure;
+    },
+  });
+  assert.throws(
+    () => locate(tree, 'xpath', '//*[contains(@text,"to")]'),
+    (err) => err === failure,
+  );
+});

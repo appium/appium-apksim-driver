@@ -17,6 +17,7 @@ import {
   INVALID_XML,
   INVALID_XML_CHARS,
   NATIVE_STRATEGIES,
+  MAX_XPATH_LENGTH,
   STABLE_XPATH_FUNCTIONS,
   XML_ENTITIES,
   XML_ESCAPES,
@@ -349,6 +350,7 @@ function xpathDocument(tree: Tree, context?: Item) {
 }
 
 function evaluateXPath(tree: Tree, selector: string, scope?: Item) {
+  validateXPath(selector);
   const {doc, records} = xpathDocument(tree, scope);
   let nodes;
   try {
@@ -365,6 +367,43 @@ function evaluateXPath(tree: Tree, selector: string, scope?: Item) {
   return nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
 }
 
+function validateXPath(selector: string) {
+  // Ordinary paths need no extra parse. Inspect syntax rather than matching
+  // literals, which may contain operator names or even complete XPath queries.
+  if (!selector.includes('to') && !selector.includes(':') && !selector.includes('function-lookup')) {
+    return;
+  }
+  let ast;
+  try {
+    ast = parseSelector(selector);
+  } catch (err) {
+    const cause = err as Error;
+    throw new errors.InvalidSelectorError(cause.message, cause);
+  }
+  if (ast.getElementsByTagNameNS('*', 'rangeSequenceExpr').length) {
+    throw new errors.InvalidSelectorError('XPath range expressions are unsupported');
+  }
+  // Dynamic evaluation could generate an unchecked selector at runtime.
+  // Calls and named references use functionName. Arrow calls use EQName
+  // and may carry only a prefix, without a resolved namespace URI.
+  for (const name of ['functionName', 'EQName']) {
+    for (const fn of Array.from(ast.getElementsByTagNameNS('*', name))) {
+      if (
+        fn.textContent === 'function-lookup' ||
+        fn.getAttribute('xqx:prefix') === 'fontoxpath' ||
+        fn.getAttribute('xqx:URI') === 'http://fontoxml.com/fontoxpath'
+      ) {
+        throw new errors.InvalidSelectorError('FontoXPath extensions and function-lookup are unsupported');
+      }
+    }
+  }
+}
+
+function parseSelector(selector: string) {
+  const doc = new DOMImplementation().createDocument(null, 'query', null);
+  return fontoxpath.parseScript<Element>(selector, {}, doc as unknown as Document);
+}
+
 function canReuseXPath(selector: string) {
   if (selector.includes('#') || selector.includes('=>')) {
     return false;
@@ -373,8 +412,7 @@ function canReuseXPath(selector: string) {
     return true;
   }
   try {
-    const doc = new DOMImplementation().createDocument(null, 'query', null);
-    const ast = fontoxpath.parseScript<Element>(selector, {}, doc as unknown as Document);
+    const ast = parseSelector(selector);
     const functions = ast.getElementsByTagNameNS('*', 'functionName');
     return Array.from(functions).every(
       (fn) =>
@@ -388,6 +426,9 @@ function canReuseXPath(selector: string) {
 }
 
 function locateByXPath(tree: Tree, selector: string, context?: Item) {
+  if (selector.length > MAX_XPATH_LENGTH) {
+    throw new errors.InvalidSelectorError('XPath exceeds ' + MAX_XPATH_LENGTH + ' UTF-16 code units');
+  }
   if (context) {
     return evaluateXPath(tree, selector, context);
   }
