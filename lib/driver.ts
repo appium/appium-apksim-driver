@@ -11,36 +11,35 @@ import {posix} from 'node:path';
 
 import {ApkSimArgumentError} from '@appium/apksim';
 import {DeviceSettings, errors} from 'appium/driver.js';
-import {PNG} from 'pngjs';
 
-import {textCommands, type PinchArgs, type Source} from './actions.js';
+import type {PinchArgs, Source} from './actions.js';
+import {withContextCommands} from './commands/context.js';
+import {withElementCommands} from './commands/element.js';
+import {withInputCommands} from './commands/input.js';
+import {withScreenshotCommands} from './commands/screenshot.js';
 import {
-  CROP_PNG_OPTIONS,
   DEFAULT_APP_WAIT_MS,
   EDITOR_FOCUS_TIMEOUT_MS,
   ELEMENT_KEY,
   EXECUTE_METHOD_MAP,
   NATIVE_CONTEXT,
   NATIVE_STRATEGIES,
-  PNG_END,
-  PNG_HEADER,
   POLL_INTERVAL_MS,
   WEBVIEW_PREFIX,
 } from './constants.js';
 import {DeviceDriver} from './device.js';
-import {ElementRegistry, elementRect} from './elements.js';
+import {ElementRegistry} from './elements.js';
 import {Gestures} from './gestures.js';
 import {hasNativeLaunchOptions, launch, type LaunchOptions} from './launch.js';
 import {poll} from './poll.js';
 import type {RecordingOptions} from './recording.js';
 import {ControlSocket, socketPath} from './socket.js';
-import {isEditor, attribute, focusedWindow, locate, serialize, snapshot, type Tree} from './source.js';
+import {isEditor, focusedWindow, locate, serialize, snapshot, type Tree} from './source.js';
 import {findWeb, openBridge, webCommands, webStrategies} from './webview.js';
 
 type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
-/** Appium entry point for native and WebView sessions. */
-export class ApkSimDriver extends DeviceDriver {
+class SessionDriver extends DeviceDriver {
   override locatorStrategies = NATIVE_STRATEGIES;
   path!: string;
   bridge?: Awaited<ReturnType<typeof openBridge>>;
@@ -116,43 +115,12 @@ export class ApkSimDriver extends DeviceDriver {
     return tree;
   }
 
-  async webElement(command: keyof typeof webCommands, id: string, arg?: unknown) {
+  async webElement<K extends keyof typeof webCommands>(
+    command: K,
+    id: string,
+    arg?: unknown,
+  ): Promise<ReturnType<(typeof webCommands)[K]>> {
     return this.webBridge.run(webCommands[command], [{[ELEMENT_KEY]: id}, arg]);
-  }
-
-  async getName(id: string) {
-    if (this.context !== NATIVE_CONTEXT) {
-      return this.webElement('getName', id);
-    }
-    return (await this.current(id)).cls;
-  }
-
-  async getContexts() {
-    if (this.opts.apksimWebViewRunner) {
-      return this.bridge?.connected ? [this.context] : [];
-    }
-    const names = [NATIVE_CONTEXT];
-    if (this.bridge?.connected) {
-      names.push(WEBVIEW_PREFIX + (await this.getCurrentPackage()));
-    }
-    return names;
-  }
-
-  async getCurrentContext() {
-    return this.context;
-  }
-
-  async setContext(name: string | null) {
-    name ??= NATIVE_CONTEXT;
-    if (name === NATIVE_CONTEXT) {
-      if (this.opts.apksimWebViewRunner) {
-        throw new errors.NoSuchContextError();
-      }
-    } else if (!(await this.getContexts()).includes(name)) {
-      throw new errors.NoSuchContextError();
-    }
-    this.context = name;
-    this.locatorStrategies = name === NATIVE_CONTEXT ? NATIVE_STRATEGIES : webStrategies;
   }
 
   async execute(script: string | ((...args: never[]) => unknown), args: unknown[] = []) {
@@ -294,82 +262,6 @@ export class ApkSimDriver extends DeviceDriver {
     return this.elements.resolve(await this.tree(), id);
   }
 
-  async getText(id: string) {
-    if (this.context !== NATIVE_CONTEXT) {
-      return this.webElement('getText', id);
-    }
-    return attribute(await this.current(id), 'text');
-  }
-
-  async getAttribute(name: string, id: string) {
-    if (this.context !== NATIVE_CONTEXT) {
-      return this.webElement('getAttribute', id, name);
-    }
-    return attribute(await this.current(id), name);
-  }
-
-  async elementDisplayed(id: string) {
-    if (this.context !== NATIVE_CONTEXT) {
-      return this.webElement('elementDisplayed', id);
-    }
-    try {
-      await this.current(id);
-      return true;
-    } catch (err) {
-      if (err instanceof errors.StaleElementReferenceError) {
-        return false;
-      }
-      throw err;
-    }
-  }
-
-  async elementSelected(id: string) {
-    if (this.context !== NATIVE_CONTEXT) {
-      return this.webElement('elementSelected', id);
-    }
-    return !!(await this.current(id)).view.selected;
-  }
-
-  async elementEnabled(id: string) {
-    if (this.context !== NATIVE_CONTEXT) {
-      return this.webElement('elementEnabled', id);
-    }
-    return !!(await this.current(id)).view.enabled;
-  }
-
-  async getElementScreenshot(id: string) {
-    if (this.context !== NATIVE_CONTEXT) {
-      throw new errors.NotImplementedError();
-    }
-    const {x: left, y: top, width, height} = await this.getElementRect(id);
-    const frame = await this.command('screenshot');
-    // Read the captured frame's IHDR dimensions. The display can resize after getElementRect.
-    if (
-      left === 0 &&
-      top === 0 &&
-      frame.subarray(0, PNG_HEADER.length).equals(PNG_HEADER) &&
-      frame.subarray(-PNG_END.length).equals(PNG_END) &&
-      frame.readUInt32BE(16) === width &&
-      frame.readUInt32BE(20) === height
-    ) {
-      return frame.toString('base64');
-    }
-    const image = PNG.sync.read(frame);
-    if (left < 0 || top < 0 || left + width > image.width || top + height > image.height) {
-      throw new errors.UnableToCaptureScreen('Element bounds exceed the current screenshot');
-    }
-    const crop = new PNG({width, height});
-    PNG.bitblt(image, crop, left, top, width, height, 0, 0);
-    return PNG.sync.write(crop, {...CROP_PNG_OPTIONS}).toString('base64');
-  }
-
-  async getElementRect(id: string) {
-    if (this.context !== NATIVE_CONTEXT) {
-      return this.webElement('getElementRect', id);
-    }
-    return elementRect(await this.current(id));
-  }
-
   async click(id: string) {
     if (this.context !== NATIVE_CONTEXT) {
       return this.webElement('click', id);
@@ -408,35 +300,6 @@ export class ApkSimDriver extends DeviceDriver {
     throw new errors.ElementNotInteractableError('No input connection for the requested field');
   }
 
-  async setValue(text: string | string[] | null, id: string) {
-    const value = Array.isArray(text) ? text.join('') : text;
-    if (this.context !== NATIVE_CONTEXT) {
-      if (value && /[\uE000-\uE05D]/u.test(value)) {
-        throw new errors.UnsupportedOperationError('WebView send keys supports literal text only');
-      }
-      if (!(await this.webElement('value', id, value))) {
-        throw new errors.ElementNotInteractableError();
-      }
-      return;
-    }
-    const commands = textCommands(value ?? '');
-    await this.focusEditor(id);
-    for (const command of commands) {
-      await this.command(command);
-    }
-  }
-
-  async clear(id: string) {
-    if (this.context !== NATIVE_CONTEXT) {
-      return this.setValue(null, id);
-    }
-    const editor = await this.focusEditor(id);
-    const length = editor.text?.length ?? 0;
-    if (length) {
-      await this.command('input delete ' + length + ' ' + length);
-    }
-  }
-
   async mobilePinchOpenGesture(...args: PinchArgs) {
     await this.gestures.pinchArea(true, ...args);
   }
@@ -472,10 +335,6 @@ export class ApkSimDriver extends DeviceDriver {
 
   async mobileStopRecordingScreen(...args: unknown[]) {
     return this.recorder.stop(recordingArgs('mobile: stopRecordingScreen', args));
-  }
-
-  async getScreenshot() {
-    return (await this.command('screenshot')).toString('base64');
   }
 
   protected resetAppState() {
@@ -578,3 +437,8 @@ function recordingArgs(
   const names: readonly (keyof RecordingOptions)[] = EXECUTE_METHOD_MAP[command].params.optional;
   return Object.fromEntries(names.map((name, index) => [name, args[index]]));
 }
+
+/** Appium entry point for native and WebView sessions. */
+export class ApkSimDriver extends withScreenshotCommands(
+  withInputCommands(withElementCommands(withContextCommands(SessionDriver))),
+) {}

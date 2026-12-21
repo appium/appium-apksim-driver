@@ -13,7 +13,9 @@ import {createRequest} from '../request.mjs';
 import {prepare, startTrial} from '../simulator.mjs';
 import {lookup} from './lookup.mjs';
 
-const [baseline, file] = process.argv.slice(2);
+const [baseline, file, mode] = process.argv.slice(2);
+// CI reports individual request latencies. Keep the original 100-request batches for local comparisons.
+const latency = mode === '--latency';
 const {ApkSimDriver: Previous} = await import(pathToFileURL(resolve(baseline)));
 const instance = 'pair-' + Date.now().toString(36);
 const servers = [];
@@ -44,10 +46,10 @@ const clients = [];
 try {
   clients.push(['before', await endpoint(Previous, 4795)]);
   clients.push(['after', await endpoint(ApkSimDriver, 4796)]);
-  for (let index = 0; index <= 12; index++) {
+  for (let index = 0; index <= (latency ? 4 : 12); index++) {
     for (const [backend, cmd] of clients) {
       const row = {backend, index};
-      await lookup(cmd, row);
+      await lookup(cmd, row, latency ? 25 : undefined);
       appendFileSync(file, JSON.stringify(row) + '\n');
     }
     clients.reverse();

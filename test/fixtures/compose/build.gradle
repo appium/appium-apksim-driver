@@ -1,10 +1,11 @@
 plugins {
-    id 'com.android.application' version '9.4.1'
-    id 'org.jetbrains.kotlin.plugin.compose' version '2.4.0'
+    id 'com.android.application' version '9.5.3'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.5.0'
 }
 android {
     namespace 'dev.example.simcheck'
-    compileSdk 37
+    // sdkmanager uses the platform revision (e.g. 37.0), compileSdk takes the API level.
+    compileSdk = providers.environmentVariable('COMPOSE_SDK').orElse('37').get().tokenize('.')[0].toInteger()
     defaultConfig {
         minSdk 26
         targetSdk 34

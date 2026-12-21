@@ -103,7 +103,7 @@ APKSIM_WEB_RUNNER=web-test node test/webview/smoke.mjs
 
 ## Run the shared Ruby WebView test
 
-The four [Android integration jobs](../.github/workflows/test.yml) run [examples/webview.rb](../examples/webview.rb) with
+The four [Android integration jobs](../.github/workflows/e2e.yml) run [examples/webview.rb](../examples/webview.rb) with
 `appium_lib_core` against the same hybrid fixture. Only the
 [capabilities](../examples/android.rb) vary. The test enters the WebView,
 checks the title and source, finds elements by CSS and XPath, enters

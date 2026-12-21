@@ -4,8 +4,8 @@ import {test} from 'node:test';
 import {DOMParser} from '@xmldom/xmldom';
 import fontoxpath from 'fontoxpath';
 
-import {ApkSimDriver} from '../lib/driver.js';
-import {locate, snapshot, type View} from '../lib/source.js';
+import {ApkSimDriver} from '../../lib/driver.js';
+import {locate, snapshot, type View} from '../../lib/source.js';
 
 function fixture() {
   const row: View = {
