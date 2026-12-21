@@ -320,6 +320,10 @@ test('element screenshots preserve the full PNG or crop the current frame with a
   frame = PNG.sync.write(new PNG({width: 2, height: 2}));
   await assert.rejects(capture('panel'), {name: 'UnableToCaptureScreen'});
   assert.equal(captures, 6);
+  frame = PNG.sync.write(new PNG({width: 5, height: 4}));
+  const [panel, button] = await Promise.all([capture('panel'), capture('button')]);
+  assert.equal(PNG.sync.read(panel).width, 4);
+  assert.equal(PNG.sync.read(button).width, 2);
 });
 
 for (const cls of [

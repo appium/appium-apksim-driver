@@ -11,6 +11,21 @@ type Host = Pick<DeviceDriver, 'context' | 'command'> & {
   getElementRect(id: string): Promise<ReturnType<typeof elementRect>>;
 };
 
+const idleCrops = new WeakMap<Host, {worker: Worker; timer: NodeJS.Timeout}>();
+
+function releaseCropWorker(driver: Host, worker: Worker) {
+  if (idleCrops.has(driver)) {
+    void worker.terminate();
+    return;
+  }
+  worker.unref();
+  const timer = setTimeout(() => {
+    idleCrops.delete(driver);
+    void worker.terminate();
+  }, 5000).unref();
+  idleCrops.set(driver, {worker, timer});
+}
+
 /** Capture the full display or crop the current native element. */
 export function withScreenshotCommands<T extends DriverBase<Host>>(Base: T) {
   return class extends Base {
@@ -36,21 +51,28 @@ export function withScreenshotCommands<T extends DriverBase<Host>>(Base: T) {
         return frame.toString('base64');
       }
       // Decode and encode away from the event loop shared by other sessions.
-      const worker = new Worker(new URL('./crop.js', import.meta.url), {
-        workerData: {frame, left, top, width, height, options: CROP_PNG_OPTIONS},
-      });
+      // Check out one worker exclusively. Concurrent captures cannot exchange replies.
+      const idle = idleCrops.get(this);
+      const worker = idle?.worker ?? new Worker(new URL('./crop.js', import.meta.url));
+      clearTimeout(idle?.timer);
+      idleCrops.delete(this);
+      worker.ref();
       return new Promise<string>((resolve, reject) => {
+        const exited = () =>
+          reject(new errors.UnableToCaptureScreen('Screenshot worker exited before returning a crop'));
+        worker.once('exit', exited);
+        worker.once('error', reject);
         worker.once('message', (result: string | null) => {
+          worker.off('exit', exited);
+          worker.off('error', reject);
+          releaseCropWorker(this, worker);
           if (result === null) {
             reject(new errors.UnableToCaptureScreen('Element bounds exceed the current screenshot'));
           } else {
             resolve(result);
           }
         });
-        worker.once('error', reject);
-        worker.once('exit', () =>
-          reject(new errors.UnableToCaptureScreen('Screenshot worker exited before returning a crop')),
-        );
+        worker.postMessage({frame, left, top, width, height, options: CROP_PNG_OPTIONS});
       });
     }
   };
