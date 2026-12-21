@@ -227,6 +227,20 @@ test('expands relative activities against every wait package for application ID 
   await assert.rejects(driver.waitForActivity(), {name: 'TimeoutError'});
 });
 
+test('does not prefix a fully qualified activity with another wait package', async () => {
+  const driver = new ApkSimDriver();
+  Object.assign(driver.opts, {
+    appWaitPackage: 'com.example.app.debug, com.example.app',
+    appWaitActivity: 'com.example.app.MainActivity',
+    appWaitDuration: 0,
+  });
+  let title = 'com.example.app.debug/com.example.app.debug.com.example.app.MainActivity';
+  driver.command = async () => Buffer.from(JSON.stringify({windows: [{focused: true, title}]}));
+  await assert.rejects(driver.waitForActivity(), {name: 'TimeoutError'});
+  title = 'com.example.app.debug/com.example.app.MainActivity';
+  assert.equal(await driver.waitForActivity(), 'com.example.app.debug');
+});
+
 test('distinguishes missing and stopped packages and invalidates elements on termination', async () => {
   const driver = new ApkSimDriver();
   driver.packageName = appPackage;

@@ -432,9 +432,12 @@ function matchesActivity(packages: string[], full: string, pattern: string) {
   if (!pattern.startsWith('.') && posix.matchesGlob(full, pattern)) {
     return true;
   }
+  if (packages.some((pkg) => pattern.startsWith(pkg + '.'))) {
+    return false;
+  }
   // A build suffix can make the focused package differ from the activity's namespace.
   const relative = pattern.startsWith('.') ? pattern : `.${pattern}`;
-  return packages.some((pkg) => !pattern.startsWith(pkg + '.') && posix.matchesGlob(full, pkg + relative));
+  return packages.some((pkg) => posix.matchesGlob(full, pkg + relative));
 }
 
 // Appium passes execute-method arguments in the order declared in the map.
