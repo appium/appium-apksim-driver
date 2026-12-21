@@ -40,6 +40,9 @@ import {findWeb, openBridge, webCommands, webStrategies} from './webview.js';
 type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
 class SessionDriver extends DeviceDriver {
+  private closing = false;
+  private readonly resourceChanges = new Set<Promise<unknown>>();
+
   override locatorStrategies = NATIVE_STRATEGIES;
   path!: string;
   bridge?: Awaited<ReturnType<typeof openBridge>>;
@@ -59,6 +62,7 @@ class SessionDriver extends DeviceDriver {
   override async createSession(...args: Parameters<DeviceDriver['createSession']>) {
     const session = await super.createSession(...args);
     try {
+      this.closing = false;
       if (this.opts.app || this.opts.appPackage) {
         await this.startManagedSession();
       } else {
@@ -79,6 +83,9 @@ class SessionDriver extends DeviceDriver {
   }
 
   override async deleteSession(id?: string) {
+    // DELETE can bypass the command queue while a launch or encoder is starting.
+    this.closing = true;
+    await Promise.allSettled(this.resourceChanges);
     await this.recorder.discard();
     this.resetAppState();
     this.bridge?.close();
@@ -316,6 +323,10 @@ class SessionDriver extends DeviceDriver {
     // All supported sequences include their own release.
   }
 
+  override async changeApp(appId: string, activate: boolean) {
+    return this.trackResourceChange(() => super.changeApp(appId, activate));
+  }
+
   async mobileStartRecordingScreen(...args: unknown[]) {
     const options = recordingArgs('mobile: startRecordingScreen', args);
     if (this.opts.apksimWebViewRunner) {
@@ -324,17 +335,19 @@ class SessionDriver extends DeviceDriver {
     if (this.process && !this.process.pid) {
       throw new errors.UnsupportedOperationError('Activate the managed app before recording');
     }
-    return this.recorder.start(
-      {
-        command: (line) => this.command(line),
-        window: this.opts.apksimWindow ? this.process : undefined,
-      },
-      options,
+    return this.trackResourceChange(() =>
+      this.recorder.start(
+        {
+          command: (line) => this.command(line),
+          window: this.opts.apksimWindow ? this.process : undefined,
+        },
+        options,
+      ),
     );
   }
 
   async mobileStopRecordingScreen(...args: unknown[]) {
-    return this.recorder.stop(recordingArgs('mobile: stopRecordingScreen', args));
+    return this.trackResourceChange(() => this.recorder.stop(recordingArgs('mobile: stopRecordingScreen', args)));
   }
 
   protected resetAppState() {
@@ -408,6 +421,19 @@ class SessionDriver extends DeviceDriver {
     const focusedPackage = await this.waitForActivity();
     this.packageName = appPackage ?? focusedPackage;
     await this.checkConnection();
+  }
+
+  private async trackResourceChange<T>(start: () => Promise<T>) {
+    if (this.closing) {
+      throw new errors.NoSuchDriverError('Session is closing');
+    }
+    const pending = start();
+    this.resourceChanges.add(pending);
+    try {
+      return await pending;
+    } finally {
+      this.resourceChanges.delete(pending);
+    }
   }
 
   private async checkConnection() {

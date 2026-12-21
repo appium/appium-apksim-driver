@@ -385,6 +385,36 @@ for (const change of ['moved', 'replaced']) {
   });
 }
 
+test('session deletion waits for a managed restart before releasing the app', async () => {
+  const driver = new ApkSimDriver();
+  const events: string[] = [];
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  driver.queryAppState = async () => 1;
+  driver.process = {
+    path: '',
+    pid: undefined,
+    display: undefined,
+    isInstalled: async () => true,
+    terminate: async () => {},
+    restart: async () => {
+      started.resolve();
+      await resume.promise;
+      events.push('running');
+    },
+    stop: async () => {
+      events.push('stopped');
+    },
+  };
+  const activation = driver.activateApp('demo');
+  await started.promise;
+  const deletion = driver.deleteSession();
+  await assert.rejects(driver.activateApp('demo'), /closing/);
+  resume.resolve();
+  await Promise.all([activation, deletion]);
+  assert.deepEqual(events, ['running', 'stopped']);
+});
+
 test('failed activation stops the process so retry applies the environment again', async () => {
   const driver = new ApkSimDriver();
   driver.packageName = 'demo';

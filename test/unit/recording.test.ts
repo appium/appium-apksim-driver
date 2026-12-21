@@ -105,3 +105,36 @@ test('a failed encoder does not block managed app termination or activation', as
   await driver.activateApp('demo');
   assert.equal(running, true);
 });
+
+for (const fail of [false, true]) {
+  test('session deletion drains recording startup, failure=' + fail, async (t) => {
+    const driver = new ApkSimDriver();
+    const events: string[] = [];
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    t.mock.method(ScreenRecorder.prototype, 'start', async () => {
+      started.resolve();
+      await resume.promise;
+      events.push('settled');
+      if (fail) {
+        throw new Error('encoder failed');
+      }
+      return '';
+    });
+    t.mock.method(ScreenRecorder.prototype, 'discard', async () => {
+      events.push('discard');
+    });
+    const recording = driver.mobileStartRecordingScreen();
+    await started.promise;
+    const deletion = driver.deleteSession();
+    await assert.rejects(driver.mobileStartRecordingScreen(), /closing/);
+    resume.resolve();
+    if (fail) {
+      await assert.rejects(recording, /encoder failed/);
+    } else {
+      await recording;
+    }
+    await deletion;
+    assert.deepEqual(events, ['settled', 'discard']);
+  });
+}
