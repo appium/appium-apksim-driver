@@ -84,9 +84,9 @@ class SessionDriver extends DeviceDriver {
   }
 
   override async deleteSession(id?: string) {
-    this.xpath.close();
     await this.recorder.discard();
     this.resetAppState();
+    this.xpath.close();
     this.bridge?.close();
     this.bridge = undefined;
 
