@@ -151,20 +151,3 @@ export const XML_ENTITIES: Record<string, string> = {
   '\r': '&#13;',
   '\t': '&#9;',
 };
-
-// Only inspect function calls on a repeat lookup. XPath can depend on time
-// or call extension functions even if the UI has not changed.
-export const STABLE_XPATH_FUNCTIONS = new Set([
-  'contains',
-  'starts-with',
-  'ends-with',
-  'matches',
-  'lower-case',
-  'upper-case',
-  'normalize-space',
-  'position',
-  'last',
-  'not',
-  'count',
-  'string',
-]);

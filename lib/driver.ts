@@ -169,7 +169,12 @@ class SessionDriver extends DeviceDriver {
           let matches;
           if (this.context === NATIVE_CONTEXT) {
             const tree = await this.tree();
-            matches = locate(tree, strategy, selector, context ? this.elements.resolve(tree, context) : undefined);
+            matches = await locate(
+              tree,
+              strategy,
+              selector,
+              context ? this.elements.resolve(tree, context) : undefined,
+            );
           } else {
             matches = await findWeb(this.webBridge, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);
           }

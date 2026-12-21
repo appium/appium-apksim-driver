@@ -1,0 +1,129 @@
+/** Evaluate one selector inside the disposable XPath process. */
+import {parentPort, workerData} from 'node:worker_threads';
+
+import {DOMImplementation} from '@xmldom/xmldom';
+import fontoxpath, {type IDomFacade} from 'fontoxpath';
+
+import type {XPathRequest, XPathNode} from './xpath.js';
+
+const STABLE_XPATH_FUNCTIONS = new Set([
+  'contains',
+  'starts-with',
+  'ends-with',
+  'matches',
+  'lower-case',
+  'upper-case',
+  'normalize-space',
+  'position',
+  'last',
+  'not',
+  'count',
+  'string',
+]);
+
+function buildDocument(root: XPathNode) {
+  const doc = new DOMImplementation().createDocument(null, root.tag, null);
+  const records = new Map<object, number>();
+  function append(item: XPathNode, node: ReturnType<typeof doc.createElement>) {
+    const attrs = item.attrs;
+    for (const key in attrs) {
+      if (attrs[key] != null) {
+        node.setAttribute(key, attrs[key]);
+      }
+    }
+    if (item.index !== undefined) {
+      records.set(node, item.index);
+    }
+    for (const child of item.children) {
+      const element = doc.createElement(child.tag);
+      node.appendChild(element);
+      append(child, element);
+    }
+  }
+  append(root, doc.documentElement!);
+  return {doc, records};
+}
+
+// Our hierarchy has no namespaces. Look up a named attribute directly instead
+// of copying and filtering every attribute on each visited element.
+const facade: IDomFacade = Object.create(fontoxpath.domFacade);
+facade.getAllAttributes = (node, bucket) => {
+  if (bucket?.startsWith('name-') && node.nodeType === 1) {
+    const attr = (node as Element).getAttributeNode(bucket.slice(5));
+    return attr ? [attr] : [];
+  }
+  return fontoxpath.domFacade.getAllAttributes(node, bucket);
+};
+
+function validateXPath(selector: string) {
+  // Ordinary paths need no extra parse. Inspect syntax rather than matching
+  // literals, which may contain operator names or even complete XPath queries.
+  if (!selector.includes('to') && !selector.includes(':') && !selector.includes('function-lookup')) {
+    return;
+  }
+  const ast = parseSelector(selector);
+  if (ast.getElementsByTagNameNS('*', 'rangeSequenceExpr').length) {
+    throw new Error('XPath range expressions are unsupported');
+  }
+  // Dynamic evaluation could generate an unchecked selector at runtime.
+  // Calls and named references use functionName. Arrow calls use EQName
+  // and may carry only a prefix, without a resolved namespace URI.
+  for (const name of ['functionName', 'EQName']) {
+    for (const fn of Array.from(ast.getElementsByTagNameNS('*', name))) {
+      if (
+        fn.textContent === 'function-lookup' ||
+        fn.getAttribute('xqx:prefix') === 'fontoxpath' ||
+        fn.getAttribute('xqx:URI') === 'http://fontoxml.com/fontoxpath'
+      ) {
+        throw new Error('FontoXPath extensions and function-lookup are unsupported');
+      }
+    }
+  }
+}
+
+function parseSelector(selector: string) {
+  const doc = new DOMImplementation().createDocument(null, 'query', null);
+  return fontoxpath.parseScript<Element>(selector, {}, doc as unknown as Document);
+}
+
+function canReuseXPath(selector: string) {
+  if (selector.includes('#') || selector.includes('=>')) {
+    return false;
+  }
+  if (!selector.includes('(')) {
+    return true;
+  }
+  try {
+    const ast = parseSelector(selector);
+    const functions = ast.getElementsByTagNameNS('*', 'functionName');
+    return Array.from(functions).every(
+      (fn) =>
+        fn.getAttribute('xqx:URI') === 'http://www.w3.org/2005/xpath-functions' &&
+        STABLE_XPATH_FUNCTIONS.has(fn.textContent ?? ''),
+    );
+  } catch {
+    // Cache analysis must never change whether a valid lookup succeeds.
+    return false;
+  }
+}
+
+function evaluate({root, selector, scoped}: XPathRequest) {
+  validateXPath(selector);
+  const {doc, records} = buildDocument(root);
+  const nodes = fontoxpath.evaluateXPathToNodes(selector, scoped ? doc.documentElement : doc, facade);
+  if (nodes.some((n) => n.nodeType !== 1)) {
+    throw new Error('Expected view elements');
+  }
+  // Bound the IPC reply even when a sequence repeats the same element.
+  if (nodes.length > 100_000) {
+    throw new Error('XPath returned too many results');
+  }
+  const indices = nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
+  return {indices, reusable: !scoped && canReuseXPath(selector)};
+}
+
+try {
+  parentPort?.postMessage(evaluate(workerData));
+} catch (err) {
+  parentPort?.postMessage({error: String((err as Error).message).slice(0, 1024)});
+}

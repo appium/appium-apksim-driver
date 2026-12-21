@@ -6,6 +6,28 @@ import fontoxpath from 'fontoxpath';
 
 import {ApkSimDriver} from '../../lib/driver.js';
 import {locate, snapshot, type View} from '../../lib/source.js';
+import {runXPath} from '../../lib/xpath.js';
+
+test('a timed-out XPath leaves the next evaluation usable', async () => {
+  const request = {root: {tag: 'Panel', attrs: {}, index: 0, children: []}, selector: '//Panel', scoped: false};
+  await assert.rejects(runXPath(request, 1), {name: 'InvalidSelectorError', message: /timed out/});
+  assert.deepEqual((await runXPath(request)).indices, [0]);
+});
+
+test('the XPath subprocess ignores inherited Node options', async () => {
+  const previous = process.env.NODE_OPTIONS;
+  try {
+    process.env.NODE_OPTIONS = '--invalid-test-option';
+    const tree = await fixture().driver.tree();
+    assert.ok((await locate(tree, 'xpath', '//*')).length);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.NODE_OPTIONS;
+    } else {
+      process.env.NODE_OPTIONS = previous;
+    }
+  }
+});
 
 function fixture() {
   const row: View = {
@@ -165,8 +187,8 @@ test('an unknown locator cannot fall through to accessibility ID', async () => {
   const {driver, row} = fixture();
   row.desc = 'save';
   const tree = await driver.tree();
-  assert.equal(locate(tree, 'accessibility id', 'save').length, 1);
-  assert.throws(() => locate(tree, '-android uiautomator', 'save'), {name: 'InvalidSelectorError'});
+  assert.equal((await locate(tree, 'accessibility id', 'save')).length, 1);
+  await assert.rejects(() => locate(tree, '-android uiautomator', 'save'), {name: 'InvalidSelectorError'});
 });
 
 test('literal Compose tags and qualified resource IDs remain distinct', async () => {
@@ -178,11 +200,11 @@ test('literal Compose tags and qualified resource IDs remain distinct', async ()
   const tree = await driver.tree();
   for (const id of ['editor', qualified]) {
     assert.deepEqual(
-      locate(tree, 'id', id).map((item) => item.id),
+      (await locate(tree, 'id', id)).map((item) => item.id),
       [id],
     );
   }
-  assert.deepEqual(locate(tree, 'id', ''), []);
+  assert.deepEqual(await locate(tree, 'id', ''), []);
 });
 
 test('invalid XPath fails immediately', async () => {
@@ -197,23 +219,23 @@ test('only reuses the last document query on the same snapshot', async () => {
   const {driver} = fixture();
   const tree = await driver.tree();
   const query = '//*[contains(@text,"Outside")]';
-  const first = locate(tree, 'xpath', query);
+  const first = await locate(tree, 'xpath', query);
   assert.equal(first.length, 1);
-  assert.equal(locate(tree, 'xpath', query), first);
-  const parent = locate(tree, 'id', 'items')[0];
-  assert.deepEqual(locate(tree, 'xpath', query, parent), []);
-  assert.notEqual(locate(await driver.tree(), 'xpath', query), first);
-  locate(tree, 'xpath', '(//android.widget.TextView)[last()]');
-  assert.notEqual(locate(tree, 'xpath', query), first);
+  assert.equal(await locate(tree, 'xpath', query), first);
+  const parent = (await locate(tree, 'id', 'items'))[0];
+  assert.deepEqual(await locate(tree, 'xpath', query, parent), []);
+  assert.notEqual(await locate(await driver.tree(), 'xpath', query), first);
+  await locate(tree, 'xpath', '(//android.widget.TextView)[last()]');
+  assert.notEqual(await locate(tree, 'xpath', query), first);
 });
 
 for (const expression of ['current-dateTime()', 'current-dateTime#0()']) {
   test('re-evaluates time-dependent XPath with ' + expression, async () => {
     const tree = await fixture().driver.tree();
     const query = '//*[' + expression + ' = current-dateTime()]';
-    const result = locate(tree, 'xpath', query);
+    const result = await locate(tree, 'xpath', query);
     assert.ok(result.length);
-    assert.notEqual(locate(tree, 'xpath', query), result);
+    assert.notEqual(await locate(tree, 'xpath', query), result);
   });
 }
 
@@ -264,33 +286,33 @@ for (const [kind, invalid] of [
 
 test('a tag and an exact attribute need no DOM', async () => {
   const tree = await fixture().driver.tree();
-  const items = locate(tree, 'xpath', '//android.widget.TextView[@text="Outside"]');
+  const items = await locate(tree, 'xpath', '//android.widget.TextView[@text="Outside"]');
   assert.deepEqual(
     items.map((item) => item.id),
     ['outside'],
   );
   assert.ok(!tree.root.document);
-  assert.equal(locate(tree, 'xpath', '//android.widget.TextView[@text="Outside"]'), items);
+  assert.equal(await locate(tree, 'xpath', '//android.widget.TextView[@text="Outside"]'), items);
 });
 
-test('scoped XPath reuses only the last isolated DOM and evaluates each expression', async () => {
+test('scoped XPath reuses only the last isolated input and evaluates each expression', async () => {
   const tree = await fixture().driver.tree();
-  const list = locate(tree, 'id', 'items')[0];
-  const row = locate(tree, 'id', 'entry')[0];
-  const first = locate(tree, 'xpath', './/*', list);
+  const list = (await locate(tree, 'id', 'items'))[0];
+  const row = (await locate(tree, 'id', 'entry'))[0];
+  const first = await locate(tree, 'xpath', './/*', list);
   assert.deepEqual(first, [row]);
   const cached = tree.scopedDocument;
   assert.ok(cached);
-  assert.notEqual(locate(tree, 'xpath', './/*', list), first);
-  assert.deepEqual(locate(tree, 'xpath', '../*', list), [list]);
+  assert.notEqual(await locate(tree, 'xpath', './/*', list), first);
+  assert.deepEqual(await locate(tree, 'xpath', '../*', list), [list]);
   assert.equal(tree.scopedDocument, cached);
-  assert.deepEqual(locate(tree, 'xpath', './/*', row), []);
+  assert.deepEqual(await locate(tree, 'xpath', './/*', row), []);
   assert.equal(tree.scopedDocument?.root, row);
-  assert.deepEqual(locate(tree, 'xpath', './/*', list), [row]);
+  assert.deepEqual(await locate(tree, 'xpath', './/*', list), [row]);
   assert.notEqual(tree.scopedDocument, cached);
 });
 
-test('scoped XPath drops the previous DOM when the view dump changes', async () => {
+test('scoped XPath drops the previous input when the view dump changes', async () => {
   const driver = new ApkSimDriver();
   const child = {class: 'Label', text: 'Before'};
   const root = {class: 'Panel', id: 'panel', children: [child]};
@@ -346,12 +368,11 @@ test('limits XPath on the document and on scoped subtrees without rejecting lite
       '//*[count((1) (: test :) to (4)) = 4]',
       '//*[@text="' + 'a'.repeat(16384) + '"]',
     ]) {
-      assert.throws(() => locate(tree, 'xpath', query, scope), {name: 'InvalidSelectorError'});
+      await assert.rejects(() => locate(tree, 'xpath', query, scope), {name: 'InvalidSelectorError'});
     }
-    assert.equal(scope ? tree.scopedDocument : tree.root.document, undefined);
     const literal = './/*[contains(@text,"1 to 3")]';
-    assert.equal(locate(tree, 'xpath', literal.padEnd(16384), scope).length, 1);
-    assert.throws(() => locate(tree, 'xpath', literal.padEnd(16385), scope), {name: 'InvalidSelectorError'});
+    assert.equal((await locate(tree, 'xpath', literal.padEnd(16384), scope)).length, 1);
+    await assert.rejects(() => locate(tree, 'xpath', literal.padEnd(16385), scope), {name: 'InvalidSelectorError'});
   }
 });
 
@@ -369,11 +390,10 @@ for (const expression of [
   test('rejects dynamic XPath before constructing a DOM: ' + expression, async () => {
     const tree = await fixture().driver.tree();
     for (const scope of [undefined, tree.all[0]]) {
-      assert.throws(() => locate(tree, 'xpath', '//*[exists(' + expression + ')]', scope), {
+      await assert.rejects(() => locate(tree, 'xpath', '//*[exists(' + expression + ')]', scope), {
         name: 'InvalidSelectorError',
         message: /FontoXPath extensions/,
       });
-      assert.equal(scope ? tree.scopedDocument : tree.root.document, undefined);
     }
   });
 }
@@ -387,11 +407,11 @@ test('allows standard function references and literal extension names', async ()
     '//*[@text => fn:contains("function-lookup")]',
     '//*[fn:contains#2(@text, "function-lookup")]',
   ]) {
-    assert.equal(locate(tree, 'xpath', query).length, 1);
+    assert.equal((await locate(tree, 'xpath', query)).length, 1);
   }
 });
 
-test('DOM construction errors retain their original type', async () => {
+test('Snapshot projection errors retain their original type', async () => {
   const tree = await fixture().driver.tree();
   const failure = new TypeError('view unavailable');
   Object.defineProperty(tree.root, 'children', {
@@ -399,7 +419,7 @@ test('DOM construction errors retain their original type', async () => {
       throw failure;
     },
   });
-  assert.throws(
+  await assert.rejects(
     () => locate(tree, 'xpath', '//*[contains(@text,"to")]'),
     (err) => err === failure,
   );

@@ -54,6 +54,10 @@ model {
       description 'Build and query native view trees'
       metadata { paths 'lib/source.ts' }
     }
+    xpath = component 'XPath evaluator' {
+      description 'Isolate native XPath evaluation in a disposable process'
+      metadata { paths 'lib/xpath*.ts' }
+    }
     webview = component 'webview.ts' {
       description 'Connect the Android helper and evaluate WebView scripts'
       metadata { paths 'lib/webview.ts' }
@@ -101,5 +105,6 @@ model {
   appium-apksim-driver.recording -> appium-apksim-driver.launch
   appium-apksim-driver.socket -> appium-apksim-driver.constants
   appium-apksim-driver.source -> appium-apksim-driver.constants
+  appium-apksim-driver.source -> appium-apksim-driver.xpath
   appium-apksim-driver.webview -> appium-apksim-driver.constants
 }

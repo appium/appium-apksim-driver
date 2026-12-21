@@ -42,8 +42,10 @@ for (const file of files) {
         position: '(//*[@displayed="true"])[last()]',
       };
   for (const [name, query] of Object.entries(queries)) {
-    const paths = [previous, current].map((engine, i) =>
-      engine.locate(trees[i], 'xpath', query).map((item) => item.path),
+    const paths = await Promise.all(
+      [previous, current].map(async (engine, i) =>
+        (await engine.locate(trees[i], 'xpath', query)).map((item) => item.path),
+      ),
     );
     assert.deepEqual(paths[0], paths[1], file + ' ' + query);
     if (data.windows) {
@@ -60,7 +62,7 @@ for (const file of files) {
             // Measure the evaluator independently of repeated-result reuse.
             tree.lastXPath = undefined;
             const start = performance.now();
-            const found = engine.locate(tree, 'xpath', query);
+            const found = await engine.locate(tree, 'xpath', query);
             const duration = performance.now() - start;
             assert.equal(found[0].view.text, 'TestFolder002');
             if (i >= 4) {
