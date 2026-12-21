@@ -7,8 +7,6 @@
  * @module device
  */
 
-import {setTimeout as wait} from 'node:timers/promises';
-
 import {BaseDriver, errors} from 'appium/driver.js';
 
 import {
@@ -21,6 +19,7 @@ import {
   KEYBOARD_HIDE_TIMEOUT_MS,
 } from './constants.js';
 import type {launch} from './launch.js';
+import {poll} from './poll.js';
 import {ScreenRecorder} from './recording.js';
 import type {ControlSocket} from './socket.js';
 import {focusedWindow, type Item, type Tree} from './source.js';
@@ -50,12 +49,16 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
   }
 
   async waitForWindow() {
-    for (let i = 0; i < 100; i++) {
-      const dump = JSON.parse((await this.command('dump-views')).toString());
-      if (focusedWindow(dump)?.root) {
-        return;
-      }
-      await wait(50);
+    const ready = await poll(
+      async () => {
+        const dump = JSON.parse((await this.command('dump-views')).toString());
+        return focusedWindow(dump)?.root;
+      },
+      5000,
+      50,
+    );
+    if (ready) {
+      return;
     }
     throw new errors.UnknownError('No focused window after configuration change');
   }
@@ -115,15 +118,8 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     // IME stays visible. Back can finish the activity on ApkSim.
     for (const key of ['ESCAPE', 'TAB']) {
       await this.command('input key ' + key);
-      const deadline = performance.now() + KEYBOARD_HIDE_TIMEOUT_MS;
-      while (true) {
-        if (!(await this.isKeyboardShown())) {
-          return;
-        }
-        if (performance.now() >= deadline) {
-          break;
-        }
-        await wait(POLL_INTERVAL_MS);
+      if (await poll(async () => !(await this.isKeyboardShown()), KEYBOARD_HIDE_TIMEOUT_MS, POLL_INTERVAL_MS)) {
+        return;
       }
     }
     throw new errors.UnsupportedOperationError('The keyboard is still visible after Escape and Tab');

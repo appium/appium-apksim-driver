@@ -404,3 +404,31 @@ test('DOM construction errors retain their original type', async () => {
     (err) => err === failure,
   );
 });
+
+test('zero implicit wait performs one lookup and preserves empty collection semantics', async () => {
+  const {driver} = fixture();
+  const tree = await driver.tree();
+  let calls = 0;
+  driver.tree = async () => {
+    calls++;
+    return tree;
+  };
+  driver.implicitWaitMs = 0;
+  assert.deepEqual(await driver.findElOrEls('id', 'missing', true), []);
+  assert.equal(calls, 1);
+  await assert.rejects(driver.findElOrEls('id', 'missing', false), {name: 'NoSuchElementError'});
+  assert.equal(calls, 2);
+});
+
+test('a failed lookup propagates the original error without retrying', async () => {
+  const {driver} = fixture();
+  const failure = new Error('socket closed');
+  let calls = 0;
+  driver.tree = async () => {
+    calls++;
+    throw failure;
+  };
+  driver.implicitWaitMs = 500;
+  await assert.rejects(driver.findElOrEls('id', 'entry', true), (err) => err === failure);
+  assert.equal(calls, 1);
+});
