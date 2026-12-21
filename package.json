@@ -56,7 +56,7 @@
     "@appium/http-server": "^1.0.3",
     "@appium/oxc-config": "^2.0.2",
     "@appium/tsconfig": "^2.0.0",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "@types/pngjs": "^6.0.5",
     "appium": "^4.0.0"
   },
