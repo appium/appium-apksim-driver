@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {test} from 'node:test';
 
+import {NATIVE_CONTEXT, NATIVE_STRATEGIES} from '../lib/constants.js';
 import {ApkSimDriver} from '../lib/driver.js';
 import {appOptions} from '../lib/launch.js';
 
@@ -226,6 +227,32 @@ test('distinguishes missing and stopped packages and invalidates elements on ter
   assert.equal(await driver.queryAppState(appPackage), 4);
   await assert.rejects(driver.getText(old), {name: 'StaleElementReferenceError'});
   assert.notEqual(Object.values(await driver.findElOrEls('id', 'old', false))[0], old);
+});
+
+test('session teardown clears native references, cached views, logs and WebView context', async () => {
+  const driver = new ApkSimDriver();
+  const dump = Buffer.from(JSON.stringify({windows: [{root: {class: 'Button', id: 'old'}}]}));
+  driver.command = async () => dump;
+  const tree = await driver.tree();
+  const [old] = Object.values(await driver.findElOrEls('id', 'old', false));
+  driver.lastLogLines = ['previous session'];
+  driver.getCurrentPackage = async () => appPackage;
+  driver.bridge = {
+    connected: true,
+    env: {APKSIM_WEB_SOCKET: '', APKSIM_WEB_TOKEN: 'a-b-c-d-e'},
+    close() {},
+    run: async () => null,
+  };
+  await driver.setContext('WEBVIEW_' + appPackage);
+
+  await driver.deleteSession();
+
+  assert.equal(await driver.getCurrentContext(), NATIVE_CONTEXT);
+  assert.deepEqual(driver.locatorStrategies, NATIVE_STRATEGIES);
+  assert.equal(driver.lastLogLines, undefined);
+  assert.equal(driver.bridge, undefined);
+  assert.notEqual(await driver.tree(), tree);
+  await assert.rejects(driver.getText(old), {name: 'StaleElementReferenceError'});
 });
 
 test('passes the activity and profile as separate arguments', () => {

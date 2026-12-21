@@ -175,6 +175,22 @@ async function capture(
   }
 }
 
+async function waitForFirstFrame(
+  firstFrame: Promise<unknown>,
+  closed: Promise<void>,
+  getFailure: () => Error | undefined,
+) {
+  await Promise.race([
+    firstFrame,
+    once(AbortSignal.timeout(RECORDING_READY_MS), 'abort').then(() => {
+      throw new errors.TimeoutError('Recorder startup timed out');
+    }),
+    closed.then(() => {
+      throw getFailure() ?? new errors.UnknownError('No recording frames');
+    }),
+  ]);
+}
+
 async function begin(source: Source, path: string, config: RecordingConfig) {
   const {window, command} = source;
   const child = await spawnEncoder(source, path, config);
@@ -219,15 +235,7 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
         });
       });
   try {
-    await Promise.race([
-      firstFrame,
-      once(AbortSignal.timeout(RECORDING_READY_MS), 'abort').then(() => {
-        throw new errors.TimeoutError('Recorder startup timed out');
-      }),
-      closed.then(() => {
-        throw failure ?? new errors.UnknownError('No recording frames');
-      }),
-    ]);
+    await waitForFirstFrame(firstFrame, closed, () => failure);
     child.stdout.resume();
     timer = setTimeout(finish, config.seconds * 1000).unref();
   } catch (err) {

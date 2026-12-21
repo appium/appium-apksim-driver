@@ -170,7 +170,7 @@ export class ControlSocket {
   }
 }
 
-// Launch probes and shutdown must leave the instance available immediately.
+/** Send a one-off command and release the socket immediately after launch probes or shutdown. */
 export function request(path: string, command: string, timeout = SOCKET_TIMEOUT_MS) {
   return new ControlSocket(path, 0).request(command, timeout);
 }

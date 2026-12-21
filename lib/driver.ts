@@ -116,16 +116,6 @@ export class ApkSimDriver extends DeviceDriver {
     return tree;
   }
 
-  private get webBridge() {
-    if (this.context === NATIVE_CONTEXT) {
-      throw new errors.NotImplementedError();
-    }
-    if (!this.bridge) {
-      throw new errors.NoSuchContextError();
-    }
-    return this.bridge;
-  }
-
   async webElement(command: keyof typeof webCommands, id: string, arg?: unknown) {
     return this.webBridge.run(webCommands[command], [{[ELEMENT_KEY]: id}, arg]);
   }
@@ -494,6 +484,16 @@ export class ApkSimDriver extends DeviceDriver {
   private readonly gestures = new Gestures(this, this.elements);
   private lastDump?: Buffer;
   private lastTree?: Tree;
+
+  private get webBridge() {
+    if (this.context === NATIVE_CONTEXT) {
+      throw new errors.NotImplementedError();
+    }
+    if (!this.bridge) {
+      throw new errors.NoSuchContextError();
+    }
+    return this.bridge;
+  }
 
   private get hasActivityWait() {
     const {appWaitActivity, appWaitPackage, appWaitDuration} = this.opts;
