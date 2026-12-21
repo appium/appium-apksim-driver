@@ -20,7 +20,9 @@ In runner mode the target app itself needs no changes.
 The session's `script` timeout applies only to Execute Script. Set it to
 `null` to disable the script deadline. Internal commands such as finding
 elements, clicking and reading page source have a separate 30-second timeout. They return the WebDriver `timeout` error.
-Only Execute Script returns `script timeout`.
+Only Execute Script returns `script timeout`. If a script returns a Promise or
+thenable, the driver waits for settlement within the same deadline. Rejections
+are reported as JavaScript errors.
 
 A timeout discards the late reply. It **does not guarantee cancellation**.
 The helper can remove a task still queued on the Android UI thread. Once
@@ -55,10 +57,10 @@ It allows Appium to execute scripts in the page. Do not ship it in production.
 
 Poll contexts for `WEBVIEW_<package>` and switch back with `NATIVE_APP`.
 Supported operations include HTML source, URL, title, CSS, ID, class, tag and
-XPath lookup, DOM click, input and textarea editing, synchronous scripts and
+XPath lookup, DOM click, input and textarea editing, Execute Script and
 basic element state. The bridge uses JavaScript DOM events. It requires a page
 that allows dynamic JavaScript evaluation. Only the top document of one WebView at a time
-is supported. Frames, multiple tabs, async scripts, WebView element screenshots
+is supported. Frames, multiple tabs, callback-based Execute Async Script, WebView element screenshots
 and unmodified APKs are outside this mode. The native context can still locate
 the WebView container without the helper.
 

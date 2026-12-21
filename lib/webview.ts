@@ -10,6 +10,7 @@
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer, type Socket} from 'node:net';
+import {setTimeout as wait} from 'node:timers/promises';
 
 import {errors} from 'appium/driver.js';
 import {system} from 'appium/support.js';
@@ -28,6 +29,7 @@ type Pending = {resolve: (line: string) => void; reject: (error: Error) => void}
 interface Peer {
   socket: Socket;
   pending?: Pending;
+  busy?: boolean;
 }
 
 /** Authenticate the current app WebView and route one request at a time. */
@@ -72,15 +74,50 @@ export async function openBridge(warn: (message: string) => void) {
       }
 
       const body = typeof script === 'function' ? 'return (' + script.toString() + ')(...arguments)' : script;
-      const params = JSON.stringify([body, args, ELEMENT_KEY, MAX_ELEMENT_REFERENCES]);
-      const js = '(' + evaluate.toString() + ')(...' + params + ')';
-      // Only Execute Script supplies a deadline (including null for unlimited).
-      const Timeout = scriptTimeout === undefined ? errors.TimeoutError : errors.ScriptTimeoutError;
-      const timeout = scriptTimeout === undefined ? WEBVIEW_SCRIPT_TIMEOUT_MS : scriptTimeout;
-      const line = await request(current, js, timeout, Timeout);
-      return parseReply(line, Timeout);
+      if (current.busy) {
+        throw new errors.UnknownError('WebView command already in progress');
+      }
+      current.busy = true;
+      try {
+        return await runWebScript(body, args, scriptTimeout, (js, remaining, Timeout) => {
+          if (current.socket.destroyed) {
+            throw new errors.NoSuchContextError();
+          }
+          return request(current, js, remaining, Timeout);
+        });
+      } finally {
+        current.busy = false;
+      }
     },
   };
+}
+
+/** Poll the same WebView for a returned Promise without replaying the script. */
+export async function runWebScript(
+  body: string,
+  args: unknown[],
+  scriptTimeout: number | null | undefined,
+  send: (js: string, remaining: number | null, Timeout: new () => Error) => Promise<string>,
+) {
+  const id = randomUUID();
+  const params = JSON.stringify([body, args, ELEMENT_KEY, MAX_ELEMENT_REFERENCES, id]);
+  const js = '(' + evaluate.toString() + ')(...' + params + ')';
+  const Timeout = scriptTimeout === undefined ? errors.TimeoutError : errors.ScriptTimeoutError;
+  const timeout = scriptTimeout === undefined ? WEBVIEW_SCRIPT_TIMEOUT_MS : scriptTimeout;
+  const deadline = timeout === null ? null : performance.now() + timeout;
+  let reply = parseReply(await send(js, timeout, Timeout), Timeout);
+  const poll = 'document.__apksimRead?.(' + JSON.stringify(id) + ')';
+  while (reply.pending) {
+    const remaining = deadline === null ? null : Math.ceil(deadline - performance.now());
+    if (remaining !== null && remaining <= 0) {
+      throw new Timeout();
+    }
+    reply = parseReply(await send(poll, remaining, Timeout), Timeout);
+    if (reply.pending) {
+      await wait(Math.min(10, remaining ?? 10));
+    }
+  }
+  return reply.value ?? null;
 }
 
 function parseReply(line: string, Timeout: new () => Error) {
@@ -102,11 +139,11 @@ function parseReply(line: string, Timeout: new () => Error) {
   if ('message' in reply) {
     throw new errors.JavaScriptError(String(reply.message));
   }
-  return reply.value ?? null;
+  return reply;
 }
 
 // Serialized into the page by evaluateJavascript. Keep element IDs scoped to this document.
-function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxReferences: number) {
+function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxReferences: number, requestId: string) {
   const {nodes, ids} = ((
     document as Document & {__apksimNodes?: {nodes: Map<string, Element>; ids: WeakMap<Element, string>}}
   ).__apksimNodes ??= {nodes: new Map(), ids: new WeakMap()});
@@ -147,8 +184,8 @@ function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxR
     }
     return mapChildren(value, wrap);
   }
-  try {
-    const value = wrap(Function(script).apply(window, args.map(unwrap)));
+  function success(result: unknown) {
+    const value = wrap(result);
     if (returned.size && nodes.size > maxReferences) {
       for (const id of nodes.keys()) {
         if (nodes.size <= Math.max(maxReferences, returned.size)) {
@@ -160,8 +197,43 @@ function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxR
       }
     }
     return {value};
-  } catch (err) {
+  }
+  function failure(err: unknown) {
     return {message: String(err), stale: err instanceof StaleElementReferenceError};
+  }
+  const page = document as Document & {__apksimRead?: (id: string) => unknown};
+  delete page.__apksimRead;
+  try {
+    const value = Function(script).apply(window, args.map(unwrap));
+    if (typeof value?.then !== 'function') {
+      return success(value);
+    }
+    let result: ReturnType<typeof success> | ReturnType<typeof failure> | undefined;
+    page.__apksimRead = (id: string) => {
+      if (id !== requestId) {
+        return null;
+      }
+      if (!result) {
+        return {pending: true};
+      }
+      delete page.__apksimRead;
+      return result;
+    };
+    const read = page.__apksimRead;
+    async function settle() {
+      try {
+        const resolved = await value;
+        if (page.__apksimRead === read) {
+          result = success(resolved);
+        }
+      } catch (err) {
+        result = failure(err);
+      }
+    }
+    void settle();
+    return {pending: true};
+  } catch (err) {
+    return failure(err);
   }
 }
 
@@ -213,13 +285,70 @@ export async function findWeb(
 export const webCommands = {
   getText: (e: HTMLElement) => e.innerText ?? e.textContent,
   getName: (e: HTMLElement) => e.localName,
-  getAttribute: (e: Element, name: string) => e.getAttribute(name),
+  getAttribute: (e: Element, name: string) => {
+    const value = e.getAttribute(name);
+    if (value === null || !(e instanceof HTMLElement)) {
+      return value;
+    }
+    const key = name.toLowerCase();
+    const booleanAttributes: Record<string, string> = {
+      allowfullscreen: 'iframe',
+      async: 'script',
+      autofocus: '*',
+      autoplay: 'audio video',
+      checked: 'input',
+      controls: 'audio video',
+      default: 'track',
+      defer: 'script',
+      disabled: 'button fieldset input optgroup option select textarea',
+      formnovalidate: 'button input',
+      inert: '*',
+      ismap: 'img',
+      itemscope: '*',
+      loop: 'audio video',
+      multiple: 'input select',
+      muted: 'audio video',
+      nomodule: 'script',
+      novalidate: 'form',
+      open: 'details dialog',
+      playsinline: 'video',
+      readonly: 'input textarea',
+      required: 'input select textarea',
+      reversed: 'ol',
+      selected: 'option',
+      shadowrootclonable: 'template',
+      shadowrootdelegatesfocus: 'template',
+      shadowrootserializable: 'template',
+    };
+    const tags = Object.hasOwn(booleanAttributes, key) ? booleanAttributes[key] : '';
+    return tags === '*' || tags.split(' ').includes(e.localName) ? 'true' : value;
+  },
   elementDisplayed: (e: HTMLElement) => e.checkVisibility({visibilityProperty: true, opacityProperty: true}),
   elementEnabled: (e: HTMLElement) => !e.matches(':disabled'),
   elementSelected: (e: HTMLElement & {selected?: boolean; checked?: boolean}) => Boolean(e.selected || e.checked),
   click: (e: HTMLElement) => {
-    e.scrollIntoView({block: 'center'});
-    e.click();
+    const select = e instanceof HTMLOptionElement ? e.closest('select') : null;
+    if (!select || !(e instanceof HTMLOptionElement)) {
+      e.scrollIntoView({block: 'center'});
+      e.click();
+      return;
+    }
+    select.scrollIntoView({block: 'center'});
+    const mouse = (type: string) => select.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true}));
+    mouse('mouseover');
+    mouse('mousemove');
+    mouse('mousedown');
+    select.focus();
+    if (!select.matches(':disabled') && !e.matches(':disabled')) {
+      select.dispatchEvent(new Event('input', {bubbles: true}));
+      const previous = e.selected;
+      e.selected = select.multiple ? !previous : true;
+      if (!previous) {
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+    }
+    mouse('mouseup');
+    mouse('click');
   },
   getElementRect: (e: HTMLElement) => {
     const {x, y, width, height} = e.getBoundingClientRect();
