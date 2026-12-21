@@ -79,6 +79,7 @@ function validateXPath(selector: string) {
       }
     }
   }
+  return ast;
 }
 
 function parseSelector(selector: string) {
@@ -86,7 +87,7 @@ function parseSelector(selector: string) {
   return fontoxpath.parseScript<Element>(selector, {}, doc as unknown as Document);
 }
 
-function canReuseXPath(selector: string) {
+function canReuseXPath(selector: string, validated?: Element) {
   if (selector.includes('#') || selector.includes('=>')) {
     return false;
   }
@@ -94,7 +95,7 @@ function canReuseXPath(selector: string) {
     return true;
   }
   try {
-    const ast = parseSelector(selector);
+    const ast = validated ?? parseSelector(selector);
     const functions = ast.getElementsByTagNameNS('*', 'functionName');
     return Array.from(functions).every(
       (fn) =>
@@ -110,7 +111,7 @@ function canReuseXPath(selector: string) {
 let cached: ReturnType<typeof buildDocument> | undefined;
 
 function evaluate({root, selector, scoped}: XPathRequest) {
-  validateXPath(selector);
+  const validated = validateXPath(selector);
   if (root) {
     cached = buildDocument(root);
   }
@@ -127,7 +128,7 @@ function evaluate({root, selector, scoped}: XPathRequest) {
     throw new Error('XPath returned too many results');
   }
   const indices = nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
-  return {indices, reusable: !scoped && canReuseXPath(selector)};
+  return {indices, reusable: !scoped && canReuseXPath(selector, validated)};
 }
 
 parentPort?.on('message', (request: XPathRequest) => {

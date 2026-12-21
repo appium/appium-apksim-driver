@@ -312,7 +312,9 @@ function prepareXPath(root: Root) {
   const items: Item[] = [];
   function project(item: Root | Item): XPathNode {
     const attrs: Record<string, string> = {};
-    for (const [key, value] of Object.entries(attributes(item))) {
+    const fields = attributes(item);
+    for (const key in fields) {
+      const value = fields[key];
       if (value != null) {
         attrs[key] = xmlValue(value);
       }
@@ -334,23 +336,45 @@ function xpathDocument(tree: Tree, context?: Item) {
   return tree.scopedDocument;
 }
 
+// Only literal comparisons qualify. Leave escaped quotes, arbitrary expressions
+// and absolute paths within an element context to the isolated XPath engine.
+function exactMatches(tree: Tree, selector: string, context?: Item) {
+  if (context && !selector.startsWith('.//')) {
+    return;
+  }
+  const exact =
+    /^\.?\/\/(\*|[a-zA-Z_][\w.-]*)\[@([a-z][a-z-]*)=(?:"([^"\r]*)"|'([^'\r]*)')(?: and @([a-z][a-z-]*)=(?:"([^"\r]*)"|'([^'\r]*)'))?\]$/.exec(
+      selector,
+    );
+  if (!exact) {
+    return;
+  }
+  const [, tag, first, double, single, second, secondDouble, secondSingle] = exact;
+  const firstValue = double ?? single;
+  const secondValue = secondDouble ?? secondSingle;
+  const prefix = context && context.path + '.';
+  return tree.all.filter(
+    (item) =>
+      (tag === '*' || item.tag === tag) &&
+      (!prefix || item.path.startsWith(prefix)) &&
+      xmlAttribute(item, first) === firstValue &&
+      (!second || xmlAttribute(item, second) === secondValue),
+  );
+}
+
 async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvaluator, context?: Item) {
   if (selector.length > MAX_XPATH_LENGTH) {
     throw new errors.InvalidSelectorError('XPath exceeds ' + MAX_XPATH_LENGTH + ' UTF-16 code units');
   }
-  if (!context) {
-    if (tree.lastXPath?.selector === selector) {
-      return tree.lastXPath.items;
+  if (!context && tree.lastXPath?.selector === selector) {
+    return tree.lastXPath.items;
+  }
+  const exact = exactMatches(tree, selector, context);
+  if (exact) {
+    if (!context) {
+      tree.lastXPath = {selector, items: exact};
     }
-    // An exact attribute match needs no XML DOM. Complex expressions use the XPath engine.
-    const exact = /^\/\/(\*|[a-zA-Z_][\w.-]*)\[@([a-z][a-z-]*)=(?:"([^"]*)"|'([^']*)')\]$/.exec(selector);
-    if (exact) {
-      const [, tag, name, quoted, singleQuoted] = exact;
-      const value = quoted ?? singleQuoted;
-      const items = tree.all.filter((item) => (tag === '*' || item.tag === tag) && xmlAttribute(item, name) === value);
-      tree.lastXPath = {selector, items};
-      return items;
-    }
+    return exact;
   }
   const {node, items} = xpathDocument(tree, context);
   const result = await evaluator.run({root: node, selector, scoped: !!context});

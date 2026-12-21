@@ -123,6 +123,10 @@ for (const query of [
   "//android.widget.TextView[@resource-id='entry']",
   '//android.widget.Button[@text="Outside"]',
   '//android.widget.TextView[@content-desc=""]',
+  '//*[@resource-id="entry" and @enabled="true"]',
+  "//android.widget.TextView[@resource-id='outside' and @text='Outside']",
+  '//*[@content-desc="" and @enabled="true"]',
+  '//*[@text="Outside" or @resource-id="entry"]',
   '//*[@displayed="true"]',
   '//*[@resource-id="items"]/*',
   '//*[contains(@text,"B")]',
@@ -491,4 +495,27 @@ test('closing the XPath evaluator cancels pending and queued work', async () => 
   await assert.rejects(pending, /closed/);
   await assert.rejects(queued, /closed/);
   await assert.rejects(evaluator.run(request), /closed/);
+});
+
+test('literal conjunctions and scoped attribute lookups skip the evaluator', async () => {
+  const tree = await fixture().driver.tree();
+  const parent = (await locate(tree, 'id', 'items'))[0];
+  const row = (await locate(tree, 'id', 'entry'))[0];
+  const evaluator = new XPathEvaluator();
+  evaluator.close();
+  const query = '//*[@resource-id="entry" and @enabled="true"]';
+  assert.deepEqual(await locate(tree, 'xpath', query, undefined, evaluator), [row]);
+  assert.deepEqual(await locate(tree, 'xpath', '.' + query, parent, evaluator), [row]);
+  assert.deepEqual(await locate(tree, 'xpath', '.' + query, row, evaluator), []);
+  assert.deepEqual(await locate(tree, 'xpath', './/*[@text="Outside"]', parent, evaluator), []);
+  assert.equal(tree.root.document, undefined);
+  assert.equal(tree.scopedDocument, undefined);
+});
+
+test('XPath literals containing and or escaped quotes retain their meaning', async () => {
+  const {row, driver} = fixture();
+  row.text = "it's ready";
+  const tree = await driver.tree();
+  assert.equal((await locate(tree, 'xpath', "//*[@text='it''s ready' and @enabled='true']")).length, 1);
+  assert.equal((await locate(tree, 'xpath', `//*[@text='a and @enabled="true"']`)).length, 0);
 });
