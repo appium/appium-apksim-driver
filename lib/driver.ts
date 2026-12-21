@@ -218,20 +218,19 @@ class SessionDriver extends DeviceDriver {
       appWaitDuration = DEFAULT_APP_WAIT_MS,
     } = this.opts;
     let lastWindow = '';
+    const packages = appWaitPackage ? appWaitPackage.split(',').map((name) => name.trim()) : undefined;
     const patterns = appWaitActivity?.split(',').map((name) => name.trim());
     const match = await poll(
       async () => {
         const {packageName, activity} = await this.windowInfo();
         lastWindow = `${packageName}/${activity}`;
+        if (packages && (!packageName || !packages.includes(packageName))) {
+          return undefined;
+        }
         const full = activity?.startsWith('.') ? packageName + activity : activity;
-        const packageReady = !appWaitPackage || packageName === appWaitPackage;
         const activityReady =
-          !patterns ||
-          (full &&
-            patterns.some((pattern) =>
-              posix.matchesGlob(full, pattern.startsWith('.') ? packageName + pattern : pattern),
-            ));
-        return packageReady && activityReady ? {packageName} : undefined;
+          !patterns || (full && patterns.some((pattern) => matchesActivity(packageName, full, pattern)));
+        return activityReady ? {packageName} : undefined;
       },
       appWaitDuration,
       POLL_INTERVAL_MS,
@@ -427,6 +426,17 @@ class SessionDriver extends DeviceDriver {
     }
     return this.tree();
   }
+}
+
+function matchesActivity(packageName: string, full: string, pattern: string) {
+  if (pattern.startsWith('.')) {
+    return posix.matchesGlob(full, packageName + pattern);
+  }
+  // Like appium-adb, also try an unqualified activity relative to the focused package.
+  return (
+    posix.matchesGlob(full, pattern) ||
+    (!pattern.startsWith(packageName + '.') && posix.matchesGlob(full, `${packageName}.${pattern}`))
+  );
 }
 
 // Appium passes execute-method arguments in the order declared in the map.

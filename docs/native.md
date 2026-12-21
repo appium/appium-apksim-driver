@@ -32,8 +32,8 @@ These options apply to managed sessions. For `appium:apksimWebView` and
 | --- | --- |
 | `appium:apksimWindow` | Launch with a window for higher frame rate recording (default false) |
 | `appium:appActivity` | Initial activity, such as `.DetailActivity` or its fully qualified class name |
-| `appium:appWaitActivity` | Comma-separated activity names with optional wildcards. Defaults to appActivity. |
-| `appium:appWaitPackage` | Expected focused package. Defaults to appPackage. |
+| `appium:appWaitActivity` | Comma-separated activity names such as `MainActivity`, `.MainActivity`, `com.example.MainActivity` or `*.MainActivity`. Defaults to appActivity. |
+| `appium:appWaitPackage` | Comma-separated list of acceptable focused packages. Defaults to appPackage. |
 | `appium:appWaitDuration` | Activity wait in milliseconds after simulator startup (default 20000) |
 | `appium:autoLaunch` | Set false to install without starting. Requires appPackage. |
 | `appium:apksimProfile` | phone, [phone-bars](compatibility.md#compose-page-source), phone-small, tablet, foldable, tv, wear, auto |
