@@ -5,6 +5,14 @@ updates:
     schedule:
       interval: weekly
     versioning-strategy: increase
+    # Keep the supported Appium range a manual compatibility decision.
+    # Dependabot updates the dev and peer requirements together (see #47).
+    ignore:
+      - dependency-name: appium
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
     commit-message:
       prefix: chore
     groups:
