@@ -181,6 +181,26 @@ The WSL job checks the Linux kernel version and runs Node.js, Ruby, Appium
 and Android CLI inside the distribution. Performance results vary by host.
 See [benchmark setups](comparisons.md) before comparing runs.
 
+## Configuring Android CI
+
+The [E2E workflow](../.github/workflows/e2e.yml) lists the defaults in its
+top-level `env` block. Set a GitHub Actions repository variable of the same
+name to override a default. For example, set `EMULATOR_API` to `36` to
+change the UiAutomator2 emulator without changing the fixture builds.
+Remove the override to restore the checked-in value.
+
+| Component | Variables |
+| --- | --- |
+| Emulator system image and hardware | `EMULATOR_API`, `EMULATOR_TARGET`, `EMULATOR_ABI`, `EMULATOR_DEVICE` |
+| WebView SDK and build tools | `ANDROID_PLATFORM` (e.g. `android-35`), `BUILD_TOOLS` |
+| Compose compile SDK and build environment | `COMPOSE_SDK` (e.g. `37.0`), `JAVA_VERSION`, `GRADLE_VERSION` |
+| ApkSim and benchmarks | Change `ANDROID_CLI_VERSION`, `ANDROID_CLI_LINUX_SHA256` and `ANDROID_CLI_MACOS_SHA256` together. WSL uses the Linux checksum. |
+| Runtimes and Ruby client | `NODE_VERSION`, `WSL_NODE_VERSION` (full release), `RUBY_VERSION`, `APPIUM_LIB_CORE_VERSION`. WSL uses Ubuntu's Ruby package. |
+| Appium servers and comparison driver | `MIN_APPIUM_VERSION` (also used by the Linux host tests), `UA2_APPIUM_VERSION`, `UA2_DRIVER_VERSION` |
+
+The Android CLI build determines the ApkSim runtime. The emulator API
+setting applies only to the Android Emulator.
+
 ## PR performance reports
 
 The Android workflow compares the PR merge build with the exact base commit
@@ -193,7 +213,8 @@ median change means a slower PR. Timings alone never fail the check.
 Find the table in the Actions job summary and download the raw JSON lines
 from the `apksim-latency` artifact for 14 days. For same-repository PRs,
 the workflow updates one comment per PR. Fork and Dependabot runs use
-the summary and artifact only.
+the summary and artifact only. New runs measure both revisions again.
+Stored samples are available for investigation and never supply the baseline.
 
 ## Diagnosing Windows launch failures
 

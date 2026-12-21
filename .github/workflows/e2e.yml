@@ -10,6 +10,31 @@ concurrency:
 permissions:
   contents: read
 
+# Keep the emulator independent of the SDKs used to compile the fixtures.
+env:
+  EMULATOR_API: ${{ vars.EMULATOR_API || '35' }}
+  EMULATOR_TARGET: ${{ vars.EMULATOR_TARGET || 'google_apis' }}
+  EMULATOR_ABI: ${{ vars.EMULATOR_ABI || 'x86_64' }}
+  EMULATOR_DEVICE: ${{ vars.EMULATOR_DEVICE || 'pixel_2' }}
+  ANDROID_PLATFORM: ${{ vars.ANDROID_PLATFORM || 'android-35' }} # WebView APKs
+  COMPOSE_SDK: ${{ vars.COMPOSE_SDK || '37.0' }}
+  BUILD_TOOLS: ${{ vars.BUILD_TOOLS || '36.0.0' }}
+  JAVA_VERSION: ${{ vars.JAVA_VERSION || '21' }}
+  GRADLE_VERSION: ${{ vars.GRADLE_VERSION || '9.9.1' }}
+
+  # Update both platform checksums with the CLI version.
+  ANDROID_CLI_VERSION: ${{ vars.ANDROID_CLI_VERSION || '1.1.17205650' }}
+  ANDROID_CLI_LINUX_SHA256: ${{ vars.ANDROID_CLI_LINUX_SHA256 || '9f1f16d70fb7b760920750161a51d2b91f82af6493b04b8c06c6cad938d7bd3d' }}
+  ANDROID_CLI_MACOS_SHA256: ${{ vars.ANDROID_CLI_MACOS_SHA256 || '700b00634cbf14b0c86772df34000cb4d4f3737adb155b50475b6a98f65651d5' }}
+
+  NODE_VERSION: ${{ vars.NODE_VERSION || '24' }}
+  WSL_NODE_VERSION: ${{ vars.WSL_NODE_VERSION || '24.15.0' }} # Full version for the Linux tarball
+  RUBY_VERSION: ${{ vars.RUBY_VERSION || '3.3' }}
+  APPIUM_LIB_CORE_VERSION: ${{ vars.APPIUM_LIB_CORE_VERSION || '14.5.1' }}
+  MIN_APPIUM_VERSION: ${{ vars.MIN_APPIUM_VERSION || '4.0.0' }}
+  UA2_APPIUM_VERSION: ${{ vars.UA2_APPIUM_VERSION || '3.4.2' }}
+  UA2_DRIVER_VERSION: ${{ vars.UA2_DRIVER_VERSION || '7.0.0' }}
+
 jobs:
   fixtures:
     runs-on: ubuntu-24.04
@@ -21,14 +46,14 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: ${{ env.JAVA_VERSION }}
       - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '9.9.1'
+          gradle-version: ${{ env.GRADLE_VERSION }}
       - uses: android-actions/setup-android@v4
       - name: Build Compose and WebView fixtures
         run: |
-          sdkmanager "platforms;android-35" "platforms;android-37.0" "build-tools;36.0.0"
+          sdkmanager "platforms;$ANDROID_PLATFORM" "platforms;android-$COMPOSE_SDK" "build-tools;$BUILD_TOOLS"
           mkdir -p .lab/build
           keytool -genkeypair -keystore .lab/build/test.keys -storepass android -keypass android -alias debug -keyalg RSA -dname CN=Test -validity 30
           gradle -p test/fixtures/compose assembleDebug
@@ -63,7 +88,9 @@ jobs:
           wsl --install --web-download --no-launch -d Ubuntu-24.04
           wsl -d Ubuntu-24.04 -u root -- uname -r
       - name: Run ApkSim inside WSL 2
-        run: wsl -d Ubuntu-24.04 -u root -- bash test/ci/wsl.sh
+        run: |
+          $env:WSLENV = "ANDROID_CLI_VERSION:ANDROID_CLI_LINUX_SHA256:APPIUM_LIB_CORE_VERSION:WSL_NODE_VERSION:$env:WSLENV"
+          wsl -d Ubuntu-24.04 -u root -- bash test/ci/wsl.sh
 
       - uses: actions/upload-artifact@v7
         with:
@@ -97,11 +124,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
       # Both benchmarks import the driver's W3C constants. UA2 runs its own pinned server.
       - name: Install dependencies with the minimum supported Appium
         if: matrix.driver == 'ApkSim' && runner.os == 'Linux'
-        run: npm install --no-save appium@4.0.0
+        run: npm install --no-save "appium@$MIN_APPIUM_VERSION"
       - run: npm install
         if: matrix.driver != 'ApkSim' || runner.os != 'Linux'
       - name: Build the driver
@@ -112,7 +139,7 @@ jobs:
           path: fixtures
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.3'
+          ruby-version: ${{ env.RUBY_VERSION }}
       - uses: android-actions/setup-android@v4
         if: matrix.driver == 'UiAutomator2'
       - name: Set up Appium environment
@@ -128,17 +155,17 @@ jobs:
         run: |
           command -v ffmpeg || brew install ffmpeg
           xcrun swiftc -typecheck macos/record.swift
-      - name: Install UiAutomator2 on Appium 3 and create API 35 emulator
+      - name: Install UiAutomator2 and create API ${{ env.EMULATOR_API }} emulator
         if: matrix.driver == 'UiAutomator2'
         run: |
-          npm install --prefix "$RUNNER_TEMP/ua2" appium@3.4.2
-          "$RUNNER_TEMP/ua2/node_modules/.bin/appium" driver install uiautomator2@7.0.0
+          npm install --prefix "$RUNNER_TEMP/ua2" "appium@$UA2_APPIUM_VERSION"
+          "$RUNNER_TEMP/ua2/node_modules/.bin/appium" driver install "uiautomator2@$UA2_DRIVER_VERSION"
           echo "$RUNNER_TEMP/ua2/node_modules/.bin" >> "$GITHUB_PATH"
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          image="system-images;android-35;google_apis;x86_64"
+          image="system-images;android-$EMULATOR_API;$EMULATOR_TARGET;$EMULATOR_ABI"
           sdkmanager "emulator" "platform-tools" "$image"
-          echo no | avdmanager create avd -n compose -k "$image" -d pixel_2
+          echo no | avdmanager create avd -n compose -k "$image" -d "$EMULATOR_DEVICE"
           echo "ANDROID_SERIAL=emulator-5554" >> "$GITHUB_ENV"
       - name: Run shared Ruby Compose, WebView and recording tests
         env:
@@ -162,7 +189,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
       - run: npm install --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
@@ -191,7 +218,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
       - uses: actions/download-artifact@v8
         with:
           name: android-fixtures

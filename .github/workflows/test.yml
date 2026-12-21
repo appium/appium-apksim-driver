@@ -13,6 +13,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  MIN_APPIUM_VERSION: ${{ vars.MIN_APPIUM_VERSION || '4.0.0' }}
+
 jobs:
   unit:
     name: Unit (Node.js ${{ matrix.node }})
@@ -53,7 +56,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm install --no-save appium@4.0.0
+      - run: npm install --no-save "appium@$MIN_APPIUM_VERSION"
         if: runner.os == 'Linux'
       - run: npm install
         if: runner.os != 'Linux'

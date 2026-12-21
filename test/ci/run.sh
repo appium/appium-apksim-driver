@@ -2,7 +2,7 @@
 # Run the same prebuilt fixtures on each Android backend.
 set -euo pipefail
 export APKSIM_APP="$PWD/fixtures/compose.apk"
-gem install appium_lib_core -v 14.5.1 --no-document
+gem install appium_lib_core -v "$APPIUM_LIB_CORE_VERSION" --no-document
 if [[ "$AUTOMATION_NAME" == ApkSim ]]; then
   export APPIUM_HOME="$(mktemp -d)"
   export PATH="$PWD/node_modules/.bin:$PATH"
