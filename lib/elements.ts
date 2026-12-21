@@ -26,10 +26,12 @@ export class ElementRegistry {
   private nextId = 0;
   private readonly refs = new Map<string, {path: string; identity: string}>();
   private readonly idsByPath = new Map<string, string>();
+
   reset() {
     this.refs.clear();
     this.idsByPath.clear();
   }
+
   resolve(tree: Tree, id: string) {
     const ref = this.refs.get(id);
     const item = ref && tree.all.find((item) => item.path === ref.path);

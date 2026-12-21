@@ -88,7 +88,7 @@ CLI 1.1.17205650, API 37 and WSL 2. These are functional checks. The
 | Settings | Partial | `enableMultiWindows` controls native window inclusion. Do not assume UA2-specific idle or XPath settings apply. |
 | Native `mobile: getCurrentActivity` and `mobile: getCurrentPackage` | Matched | The [Ruby test](../examples/compose.rb) uses both through `appium_lib_core`. The space after the prefix is optional. |
 | `-android …` locators, including `-android uiautomator` | Unsupported by design | Use [portable native locators](design-principles.md#keep-locators-portable) across drivers. |
-| App and keyboard `mobile:` commands | Implemented | [Lifecycle and keyboard methods](native.md#device-commands) accept the UA2 command names. The termination timeout is ignored. |
+| App and keyboard `mobile:` commands | Partial | [The shared Ruby test](../examples/compose.rb) checks installation, foreground and stopped states, relaunch and keyboard dismissal. ApkSim tries Escape, then [Tab, which may move focus or trigger validation](native.md#device-commands). It ignores the termination timeout. |
 | Other `mobile:` commands | Unsupported | Prefer WebDriver commands and W3C actions for shared tests. |
 | WebView contexts | Partial | A helper in the app or a signed runner is required. The runner has no native context. See [WebView setup](webview.md). |
 

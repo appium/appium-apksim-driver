@@ -11,7 +11,15 @@ import {setTimeout as wait} from 'node:timers/promises';
 
 import {BaseDriver, errors} from 'appium/driver.js';
 
-import {APP_STATE, CAPABILITY_CONSTRAINTS, LOGCAT_LINES, MAX_WINDOW_DIMENSION, NATIVE_CONTEXT} from './constants.js';
+import {
+  APP_STATE,
+  CAPABILITY_CONSTRAINTS,
+  LOGCAT_LINES,
+  MAX_WINDOW_DIMENSION,
+  NATIVE_CONTEXT,
+  POLL_INTERVAL_MS,
+  KEYBOARD_HIDE_TIMEOUT_MS,
+} from './constants.js';
 import type {launch} from './launch.js';
 import {ScreenRecorder} from './recording.js';
 import type {ControlSocket} from './socket.js';
@@ -103,14 +111,22 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     if (!(await this.isKeyboardShown())) {
       return;
     }
-    await this.command('input key ESCAPE');
-    for (let i = 0; i < 10; i++) {
-      if (!(await this.isKeyboardShown())) {
-        return;
+    // Compose may ignore Escape. Tab can move focus, so only use it if the
+    // IME stays visible. Back can finish the activity on ApkSim.
+    for (const key of ['ESCAPE', 'TAB']) {
+      await this.command('input key ' + key);
+      const deadline = performance.now() + KEYBOARD_HIDE_TIMEOUT_MS;
+      while (true) {
+        if (!(await this.isKeyboardShown())) {
+          return;
+        }
+        if (performance.now() >= deadline) {
+          break;
+        }
+        await wait(POLL_INTERVAL_MS);
       }
-      await wait(50);
     }
-    throw new errors.UnsupportedOperationError('The host IME still requests visibility after ESCAPE');
+    throw new errors.UnsupportedOperationError('The keyboard is still visible after Escape and Tab');
   }
 
   async alert() {
@@ -228,7 +244,7 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     if (activate === running) {
       return false;
     }
-    // A failed encoder must not block app recovery. stopRecordingScreen still reports the error.
+    // A failed encoder must not block app recovery.
     await this.recorder.finish().catch((err) => this.log.warn(String(err)));
     this.resetAppState();
     if (activate) {
@@ -254,14 +270,17 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
   async terminateApp(appId: string) {
     return this.changeApp(appId, false);
   }
-  protected readonly recorder = new ScreenRecorder();
+
+  protected readonly recorder = new ScreenRecorder((message) => this.log.warn(message));
   protected control?: ControlSocket;
 
   protected abstract resetAppState(): void;
+
   protected closeControl() {
     this.control?.close();
     this.control = undefined;
   }
+
   protected async tap({view, bounds}: Item) {
     const [l, t, r, b] = bounds ?? [];
     if (!view.enabled || !(r > l && b > t)) {

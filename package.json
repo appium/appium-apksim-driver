@@ -34,8 +34,10 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "pretest": "node scripts/check-version.mjs",
     "test": "npm run build && node --test build/test/*.test.js",
-    "prepack": "npm run build",
+    "preversion": "node scripts/check-version.mjs",
+    "prepack": "node scripts/check-version.mjs && npm run build",
     "lint": "oxlint -c oxlint.config.mjs lib test",
     "lint:fix": "oxlint -c oxlint.config.mjs --fix lib test",
     "format": "oxfmt -c oxfmt.config.mjs lib test",
@@ -56,10 +58,10 @@
     "@appium/tsconfig": "^2.0.0",
     "@types/node": "^24.0.0",
     "@types/pngjs": "^6.0.5",
-    "appium": "^4.1.0"
+    "appium": "^4.0.0"
   },
   "peerDependencies": {
-    "appium": "^4.1.0"
+    "appium": "^4.0.0"
   },
   "bundleDependencies": [
     "@appium/apksim",

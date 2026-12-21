@@ -21,6 +21,7 @@ import {ELEMENT_KEY, NATIVE_CONTEXT} from './constants.js';
 import type {DeviceDriver} from './device.js';
 import {elementRect, type ElementRegistry} from './elements.js';
 import type {Tree} from './source.js';
+
 type Gesture = number | {touch: Touch; refreshSteps?: Step[]};
 
 /** Executes gestures against the live display and session element registry. */
@@ -29,6 +30,7 @@ export class Gestures {
     private readonly device: DeviceDriver,
     private readonly elements: ElementRegistry,
   ) {}
+
   async pinchArea(open: boolean, ...args: PinchArgs) {
     if (this.device.context !== NATIVE_CONTEXT) {
       throw new errors.UnsupportedOperationError('Pinch gestures require the native context');

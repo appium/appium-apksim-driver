@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
+import {errors} from 'appium/driver.js';
+
 import {ApkSimDriver} from '../lib/driver.js';
 import {appOptions} from '../lib/launch.js';
 import {snapshot} from '../lib/source.js';
@@ -37,6 +39,20 @@ test('IME hide uses Escape only while requested and never sends Back', async () 
     ['input key ESCAPE'],
   );
 });
+
+for (const hidesOnTab of [true, false]) {
+  test('IME still visible after Escape, Tab ' + (hidesOnTab ? 'dismisses it' : 'fails'), async () => {
+    const {driver, commands} = simulator();
+    driver.isKeyboardShown = async () => !hidesOnTab || !commands.includes('input key TAB');
+    const hide = driver.execute('mobile: hideKeyboard');
+    if (hidesOnTab) {
+      await hide;
+    } else {
+      await assert.rejects(hide, {name: 'UnsupportedOperationError'});
+    }
+    assert.deepEqual(commands, ['input key ESCAPE', 'input key TAB']);
+  });
+}
 
 for (const [target, angle] of [
   ['LANDSCAPE', 90],
@@ -424,4 +440,56 @@ test('mobile keyboard commands use the current IME', async () => {
   assert.equal(await driver.execute('mobile: isKeyboardShown'), false);
   await driver.execute('mobile: hideKeyboard');
   assert.deepEqual(commands, ['input ime', 'input ime']);
+});
+
+test('only client scripts inherit zero and unlimited WebView timeouts', async () => {
+  const driver = new ApkSimDriver();
+  driver.context = 'WEBVIEW_demo';
+  const timeouts: (number | null | undefined)[] = [];
+  driver.bridge = {
+    connected: true,
+    env: {APKSIM_WEB_SOCKET: '', APKSIM_WEB_TOKEN: 'a-b-c-d-e'},
+    close() {},
+    async run(_script, _args, timeout) {
+      timeouts.push(timeout);
+      return [];
+    },
+  };
+  for (const timeout of [0, null]) {
+    driver.setScriptTimeout(timeout);
+    await driver.execute('return 42');
+    assert.equal(timeouts.pop(), timeout);
+    await driver.title();
+    await driver.getUrl();
+    await driver.getPageSource();
+    await driver.active();
+    await driver.back();
+    await driver.click('field');
+    await driver.findElOrEls('id', 'field', true);
+    assert.deepEqual(timeouts.splice(0), Array(7).fill(undefined));
+  }
+});
+
+test('only a WebView lookup retries once when Back exposes another connection', async () => {
+  const driver = new ApkSimDriver();
+  driver.context = 'WEBVIEW_demo';
+  let calls = 0;
+  driver.bridge = {
+    connected: true,
+    env: {APKSIM_WEB_SOCKET: '', APKSIM_WEB_TOKEN: 'a-b-c-d-e'},
+    close() {},
+    async run() {
+      calls++;
+      if (calls === 2) {
+        return [{id: 'original'}];
+      }
+      throw new errors.NoSuchContextError();
+    },
+  };
+  assert.deepEqual(await driver.findElOrEls('id', 'field', false), {id: 'original'});
+  assert.equal(calls, 2);
+  await assert.rejects(driver.click('field'), errors.NoSuchContextError);
+  assert.equal(calls, 3);
+  await assert.rejects(driver.findElOrEls('id', 'field', false), errors.NoSuchContextError);
+  assert.equal(calls, 5);
 });

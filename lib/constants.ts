@@ -28,17 +28,22 @@ export const PNG_END = Buffer.from('0000000049454e44ae426082', 'hex');
 
 // Skip pngjs's per-row filter search. Use zlib's default strategy for UI color runs.
 export const CROP_PNG_OPTIONS = {filterType: 0, deflateStrategy: 0, deflateLevel: 6} as const;
+export const MAX_XPATH_LENGTH = 16384;
 export const MAX_RESPONSE_BYTES = 32 * util.MiB;
 
 export const SOCKET_IDLE_MS = 10;
 export const SOCKET_MAX_AGE_MS = 40;
 export const SOCKET_TIMEOUT_MS = 10000;
+export const WEBVIEW_REPLY_GRACE_MS = 1000;
+export const WEBVIEW_SCRIPT_TIMEOUT_MS = 30000;
+export const WEBVIEW_PROTOCOL_VERSION = '2';
 export const WEBVIEW_HANDSHAKE_TIMEOUT_MS = 3000;
 export const CLI_TIMEOUT_MS = 30000;
 export const LAUNCH_TIMEOUT_MS = 45000;
 export const LAUNCH_COMMAND_TIMEOUT_MS = 1500;
 export const DEFAULT_APP_WAIT_MS = 20000;
 export const EDITOR_FOCUS_TIMEOUT_MS = 4000;
+export const KEYBOARD_HIDE_TIMEOUT_MS = 500;
 export const POLL_INTERVAL_MS = 100;
 
 export const CAPABILITY_CONSTRAINTS = {

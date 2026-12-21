@@ -40,6 +40,17 @@ from a separate terminal.
 [examples/compose.rb](../examples/compose.rb) uses `appium_lib_core` with one
 test body. It checks the foreground activity and package, element state,
 page source, mobile and W3C pinches, a swipe, Japanese input, XPath and clear.
+The same test calls `mobile: isAppInstalled`, `mobile: queryAppState`,
+`mobile: terminateApp` and `mobile: activateApp` to verify that the app goes
+from foreground to stopped and back. It finds the editor again after relaunch.
+
+For `mobile: isKeyboardShown` and `mobile: hideKeyboard`, the test waits for
+the keyboard to appear, dismisses it and checks that the text and activity
+are unchanged. The Compose fixture has no custom key handler. See the
+[Tab fallback and focus changes](native.md#device-commands). Enable the on-screen
+keyboard on the Android emulator even if a hardware keyboard is attached,
+as [CI does](../test/ci/run.sh).
+
 Set `APKSIM_APP` to the absolute path of the Compose APK **on the Appium
 server**. Both runs start with clean fixture data.
 
@@ -149,7 +160,7 @@ after `terminateApp` leaves the previous clip available. CI also [compares Compo
 
 | Host | Driver and coverage |
 | --- | --- |
-| Ubuntu 24.04 x64 | ApkSim on Appium 4.1.0, hybrid and instrumentation WebView tests, headless and Xvfb recording |
+| Ubuntu 24.04 x64 | ApkSim on the minimum supported Appium (4.0.0), hybrid and instrumentation WebView tests, headless and Xvfb recording |
 | macOS 15 arm64 | Same ApkSim tests with headless recording and ScreenCaptureKit when permission is available |
 | Windows Server 2025 x64 with WSL 2 | Ubuntu 24.04 x64, same ApkSim tests with headless recording only |
 | Ubuntu 24.04 x64 with API 35 Android Emulator | UiAutomator2 7.0.0 on Appium 3.4.2, shared Ruby tests and recording benchmark |

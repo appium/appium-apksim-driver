@@ -52,6 +52,8 @@ try {
   if (!ua2) {
     await start({timeLimit: '1', videoSize: '540x1200'});
     await wait(2200);
+    check(await start({videoSize: '540x1200'}));
+    await wait(1000);
     check(await stop());
     assert.equal(await stop(), '');
 

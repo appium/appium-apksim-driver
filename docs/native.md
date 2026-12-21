@@ -101,9 +101,21 @@ exit and ignores the optional UA2 timeout. `mobile: hideKeyboard` and
 `mobile: isKeyboardShown` take no arguments.
 
 Orientation and window resizing use the simulator display. Resizing requires
-both dimensions (1–4096 px) with the window at the origin. Keyboard visibility
-reflects the host IME request. Hide sends Escape when requested and verifies
-the result. Native Android alerts support text, accept and dismiss using
+both dimensions (1–4096 px) with the window at the origin.
+
+`mobile: isKeyboardShown` reports whether the host IME requests visibility.
+If the keyboard is already hidden, `mobile: hideKeyboard` sends no keys.
+Otherwise it sends Escape and waits up to 500 ms for the IME to dismiss.
+If the request remains active, it sends Tab once and checks again. It reports
+an unsupported operation if the keyboard stays visible. The driver avoids
+Back because it can close the activity on ApkSim.
+
+**Tab can move focus** to another field or control, trigger validation or
+run an app's focus-change handlers. Another editor may keep the keyboard
+open. Check focus before typing again. The driver leaves focus where the
+app moved it because restoring focus can reopen the keyboard.
+
+Native Android alerts support text, accept and dismiss using
 framework resource IDs. Custom dialogs may need ordinary element commands.
 Selenium log endpoints expose up to 500 recent logcat lines per read with
 retrieval timestamps. Repeated reads compare overlapping log buffers.
@@ -161,6 +173,12 @@ expressions. Scoped searches and time-dependent queries are evaluated
 again. Native ID and class lookups do not require a DOM. Exact attribute XPath can also skip the DOM. Other native
 expressions use `fontoxpath`, including `matches()` with two arguments and
 `ends-with()`. Class names and supported functions can differ from UiAutomator2.
+Native XPath rejects integer ranges (the `to` operator) and selectors longer
+than 16,384 UTF-16 code units. It also rejects FontoXPath extension functions
+and `function-lookup` to prevent dynamic evaluation of unchecked selectors.
+Evaluation is synchronous and has no general execution deadline. Only accept
+selectors from trusted clients.
+
 See the [XPath comparison](comparisons.md).
 
 The driver clips child rectangles to visible parent bounds, filters empty
@@ -197,7 +215,18 @@ Start recording while the app is running. After `terminateApp`, call
 `mobile: stopRecordingScreen` to retrieve the clip before deleting the
 session. If you need another recording, activate the app first.
 Use a JSON boolean for `forceRestart`. Setting it to true discards the
-previous clip when restarting.
+previous clip when restarting. Otherwise, a restart finishes the previous
+upload or Base64 conversion before the new `timeLimit` begins. Nothing is
+recorded during that interval.
+
+If delivery fails, call `mobile: stopRecordingScreen` without `remotePath`
+to retrieve the finalized clip. You can also recover a Base64 clip if the
+replacement fails to start. A successful upload consumes the clip even
+if startup then fails. Check the destination for the uploaded file.
+
+If the encoder fails, the incomplete clip is discarded. You can start
+again normally. During app termination or activation the driver only logs
+the failure. Stopping afterward returns an empty string.
 
 Headless ApkSim targets 2 fps. For smoother capture set `APKSIM_WINDOW=1`
 in the example. See [platform requirements, limitations and timings](architecture.md#screen-recording-options).
