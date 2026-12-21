@@ -138,3 +138,43 @@ for (const fail of [false, true]) {
     assert.deepEqual(events, ['settled', 'discard']);
   });
 }
+
+test('delete cancels queued starts and releases resources only once', async (t) => {
+  const driver = new ApkSimDriver();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const start = t.mock.method(ScreenRecorder.prototype, 'start', async () => {
+    entered.resolve();
+    await release.promise;
+    return '';
+  });
+  const discard = t.mock.method(ScreenRecorder.prototype, 'discard', async () => {});
+  const first = driver.mobileStartRecordingScreen();
+  await entered.promise;
+  const queued = assert.rejects(driver.mobileStartRecordingScreen(), /closing/);
+  const deletions = [driver.deleteSession(), driver.deleteSession()];
+  release.resolve();
+  await Promise.all([first, queued, ...deletions]);
+  assert.equal(start.mock.callCount(), 1);
+  assert.equal(discard.mock.callCount(), 1);
+});
+
+test('a failed recording change does not block a queued change', async (t) => {
+  const driver = new ApkSimDriver();
+  const events: string[] = [];
+  t.mock.method(ScreenRecorder.prototype, 'start', async () => {
+    events.push('start');
+    await Promise.resolve();
+    events.push('failed');
+    throw new Error('unavailable');
+  });
+  t.mock.method(ScreenRecorder.prototype, 'stop', async () => {
+    events.push('stop');
+    return '';
+  });
+  await Promise.all([
+    assert.rejects(driver.mobileStartRecordingScreen(), /unavailable/),
+    driver.mobileStopRecordingScreen(),
+  ]);
+  assert.deepEqual(events, ['start', 'failed', 'stop']);
+});

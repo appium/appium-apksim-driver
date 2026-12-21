@@ -40,8 +40,8 @@ import {findWeb, openBridge, webCommands, webStrategies} from './webview.js';
 type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
 class SessionDriver extends DeviceDriver {
-  private closing = false;
-  private readonly resourceChanges = new Set<Promise<unknown>>();
+  private deletion?: Promise<void>;
+  private resourceChange = Promise.resolve();
 
   override locatorStrategies = NATIVE_STRATEGIES;
   path!: string;
@@ -62,7 +62,7 @@ class SessionDriver extends DeviceDriver {
   override async createSession(...args: Parameters<DeviceDriver['createSession']>) {
     const session = await super.createSession(...args);
     try {
-      this.closing = false;
+      this.deletion = undefined;
       if (this.opts.app || this.opts.appPackage) {
         await this.startManagedSession();
       } else {
@@ -84,8 +84,11 @@ class SessionDriver extends DeviceDriver {
 
   override async deleteSession(id?: string) {
     // DELETE can bypass the command queue while a launch or encoder is starting.
-    this.closing = true;
-    await Promise.allSettled(this.resourceChanges);
+    return (this.deletion ??= this.releaseSession(id));
+  }
+
+  private async releaseSession(id?: string) {
+    await this.resourceChange;
     await this.recorder.discard();
     this.resetAppState();
     this.bridge?.close();
@@ -424,15 +427,22 @@ class SessionDriver extends DeviceDriver {
   }
 
   private async trackResourceChange<T>(start: () => Promise<T>) {
-    if (this.closing) {
+    if (this.deletion) {
       throw new errors.NoSuchDriverError('Session is closing');
     }
-    const pending = start();
-    this.resourceChanges.add(pending);
+    // A second start must not overwrite the first app handle or encoder.
+    // Only signal completion here. The caller receives the result or error.
+    const before = this.resourceChange;
+    const done = Promise.withResolvers<void>();
+    this.resourceChange = done.promise;
     try {
-      return await pending;
+      await before;
+      if (this.deletion) {
+        throw new errors.NoSuchDriverError('Session is closing');
+      }
+      return await start();
     } finally {
-      this.resourceChanges.delete(pending);
+      done.resolve();
     }
   }
 
