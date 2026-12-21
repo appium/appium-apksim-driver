@@ -28,11 +28,14 @@ See [design principles](design-principles.md) for implementation decisions,
 ## Module responsibilities
 
 Start with [driver.ts](../lib/driver.ts) to trace a WebDriver request. It
-selects the session mode and context, then delegates the work described below.
+defines the session driver and composes the command mixins into `ApkSimDriver`.
+Each mixin declares which host methods and properties it needs. Screenshot
+commands use the element mixin to resolve bounds before cropping.
 
 | Module | What belongs here | Where the work continues |
 | --- | --- | --- |
-| [driver.ts](../lib/driver.ts) | Session setup and teardown, context switching, snapshot reuse, waits and input dispatch | Calls `launch.ts` for managed sessions and `webview.ts` for DOM operations. |
+| [driver.ts](../lib/driver.ts) | Session setup and teardown, snapshot reuse, waits and action dispatch | Calls `launch.ts` for managed sessions and `webview.ts` for DOM operations. |
+| [Command mixins](../lib/commands) | [Contexts](../lib/commands/context.ts), [element state](../lib/commands/element.ts), [text input](../lib/commands/input.ts) and [screenshots](../lib/commands/screenshot.ts) | Use the active session for native and WebView operations. |
 | [device.ts](../lib/device.ts) | Display, keyboard, alerts, logs and app state | Uses the driver's active connection and tree. Calls the managed process handle to restart or stop an app. |
 | [launch.ts](../lib/launch.ts) | Instance reservations, clean sessions, installation, startup readiness and process cleanup | Calls `@appium/apksim` for CLI operations. Returns a process handle to the driver. |
 | [socket.ts](../lib/socket.ts) | Native socket paths, request framing, deadlines and reply validation | Returns bytes to the caller, which decodes the command-specific payload. |

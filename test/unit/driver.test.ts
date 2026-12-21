@@ -365,3 +365,20 @@ test('WebView rejects mixed special keys before sending any text', async () => {
   driver.context = 'WEBVIEW_demo';
   await assert.rejects(driver.setValue(['hello', '\uE007'], 'field'), {name: 'UnsupportedOperationError'});
 });
+
+test('Appium dispatches commands from every mixin on the same session', async (t) => {
+  const {driver} = fixture();
+  t.after(() => driver.deleteSession());
+  const commands: string[] = [];
+  driver.command = async (line) => {
+    commands.push(line);
+    return Buffer.from('frame');
+  };
+  const [id] = Object.values(await driver.findElOrEls('id', 'count', false));
+  assert.equal(await driver.executeCommand('getCurrentContext'), 'NATIVE_APP');
+  assert.equal(await driver.executeCommand('getText', id), 'A & B');
+  assert.equal(await driver.executeCommand('getScreenshot'), Buffer.from('frame').toString('base64'));
+  driver.focusEditor = async () => ({class: 'android.widget.EditText', text: 'test'});
+  await driver.executeCommand('clear', id);
+  assert.deepEqual(commands, ['screenshot', 'input delete 4 4']);
+});
