@@ -19,7 +19,7 @@ import {
   XML_ENTITIES,
   XML_ESCAPES,
 } from './constants.js';
-import {runXPath, type XPathNode} from './xpath.js';
+import {XPathEvaluator, type XPathNode} from './xpath.js';
 
 /** Raw simulator view fields used to build the native hierarchy. */
 export interface View {
@@ -334,7 +334,7 @@ function xpathDocument(tree: Tree, context?: Item) {
   return tree.scopedDocument;
 }
 
-async function locateByXPath(tree: Tree, selector: string, context?: Item) {
+async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvaluator, context?: Item) {
   if (selector.length > MAX_XPATH_LENGTH) {
     throw new errors.InvalidSelectorError('XPath exceeds ' + MAX_XPATH_LENGTH + ' UTF-16 code units');
   }
@@ -353,7 +353,7 @@ async function locateByXPath(tree: Tree, selector: string, context?: Item) {
     }
   }
   const {node, items} = xpathDocument(tree, context);
-  const result = await runXPath({root: node, selector, scoped: !!context});
+  const result = await evaluator.run({root: node, selector, scoped: !!context});
   const matches = result.indices.map((index) => items[index]);
   if (!context) {
     tree.lastXPath = result.reusable ? {selector, items: matches} : undefined;
@@ -361,8 +361,11 @@ async function locateByXPath(tree: Tree, selector: string, context?: Item) {
   return matches;
 }
 
+// Direct callers such as the replay benchmarks have no Appium session.
+const standalone = new XPathEvaluator();
+
 /** Find matching native nodes within a snapshot or an element subtree. */
-export async function locate(tree: Tree, strategy: string, selector: string, context?: Item) {
+export async function locate(tree: Tree, strategy: string, selector: string, context?: Item, evaluator = standalone) {
   if (!NATIVE_STRATEGIES.includes(strategy)) {
     throw new errors.InvalidSelectorError(strategy);
   }
@@ -370,7 +373,7 @@ export async function locate(tree: Tree, strategy: string, selector: string, con
     return [];
   }
   if (strategy === 'xpath') {
-    return locateByXPath(tree, selector, context);
+    return locateByXPath(tree, selector, evaluator, context);
   }
 
   const prefix = context && context.path + '.';

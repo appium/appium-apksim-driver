@@ -55,7 +55,7 @@ model {
       metadata { paths 'lib/source.ts' }
     }
     xpath = component 'XPath evaluator' {
-      description 'Isolate native XPath evaluation in a disposable process'
+      description 'Isolate native XPath evaluation in a session process'
       metadata { paths 'lib/xpath*.ts' }
     }
     webview = component 'webview.ts' {
@@ -98,6 +98,7 @@ model {
   appium-apksim-driver.driver -> appium-apksim-driver.socket
   appium-apksim-driver.driver -> appium-apksim-driver.source
   appium-apksim-driver.driver -> appium-apksim-driver.webview
+  appium-apksim-driver.driver -> appium-apksim-driver.xpath
   appium-apksim-driver.launch -> appium-apksim-driver.constants
   appium-apksim-driver.launch -> appium-apksim-driver.display
   appium-apksim-driver.launch -> appium-apksim-driver.socket

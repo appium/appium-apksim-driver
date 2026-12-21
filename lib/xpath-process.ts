@@ -3,14 +3,22 @@
  */
 import {Worker} from 'node:worker_threads';
 
+import type {XPathRequest} from './xpath.js';
+
 function stop() {
   process.kill(process.pid, 'SIGKILL');
 }
 
-setTimeout(stop, Number(process.argv[2]));
+const worker = new Worker(new URL('./xpath-evaluator.js', import.meta.url));
+let deadline: NodeJS.Timeout | undefined;
 process.once('disconnect', stop);
-process.once('message', (workerData) => {
-  const worker = new Worker(new URL('./xpath-evaluator.js', import.meta.url), {workerData});
-  worker.once('error', stop);
-  worker.once('message', (reply) => process.send?.(reply));
+worker.once('error', stop);
+worker.once('exit', stop);
+process.on('message', ({timeoutMs, ...request}: XPathRequest & {timeoutMs: number}) => {
+  deadline = setTimeout(stop, timeoutMs);
+  worker.postMessage(request);
+});
+worker.on('message', (reply) => {
+  clearTimeout(deadline);
+  process.send?.(reply);
 });

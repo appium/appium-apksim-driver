@@ -36,6 +36,7 @@ import type {RecordingOptions} from './recording.js';
 import {ControlSocket, socketPath} from './socket.js';
 import {isEditor, focusedWindow, locate, serialize, snapshot, type Tree} from './source.js';
 import {findWeb, openBridge, webCommands, webStrategies} from './webview.js';
+import {XPathEvaluator} from './xpath.js';
 
 type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
@@ -44,6 +45,8 @@ class SessionDriver extends DeviceDriver {
   path!: string;
   bridge?: Awaited<ReturnType<typeof openBridge>>;
   context = NATIVE_CONTEXT;
+
+  private xpath = new XPathEvaluator();
 
   static executeMethodMap = EXECUTE_METHOD_MAP;
 
@@ -58,6 +61,8 @@ class SessionDriver extends DeviceDriver {
 
   override async createSession(...args: Parameters<DeviceDriver['createSession']>) {
     const session = await super.createSession(...args);
+    this.xpath.close();
+    this.xpath = new XPathEvaluator();
     try {
       if (this.opts.app || this.opts.appPackage) {
         await this.startManagedSession();
@@ -79,6 +84,7 @@ class SessionDriver extends DeviceDriver {
   }
 
   override async deleteSession(id?: string) {
+    this.xpath.close();
     await this.recorder.discard();
     this.resetAppState();
     this.bridge?.close();
@@ -174,6 +180,7 @@ class SessionDriver extends DeviceDriver {
               strategy,
               selector,
               context ? this.elements.resolve(tree, context) : undefined,
+              this.xpath,
             );
           } else {
             matches = await findWeb(this.webBridge, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);

@@ -1,5 +1,5 @@
-/** Evaluate one selector inside the disposable XPath process. */
-import {parentPort, workerData} from 'node:worker_threads';
+/** Evaluate selectors in the session XPath process. */
+import {parentPort} from 'node:worker_threads';
 
 import {DOMImplementation} from '@xmldom/xmldom';
 import fontoxpath, {type IDomFacade} from 'fontoxpath';
@@ -107,9 +107,17 @@ function canReuseXPath(selector: string) {
   }
 }
 
+let cached: ReturnType<typeof buildDocument> | undefined;
+
 function evaluate({root, selector, scoped}: XPathRequest) {
   validateXPath(selector);
-  const {doc, records} = buildDocument(root);
+  if (root) {
+    cached = buildDocument(root);
+  }
+  if (!cached) {
+    throw new Error('Missing XPath document');
+  }
+  const {doc, records} = cached;
   const nodes = fontoxpath.evaluateXPathToNodes(selector, scoped ? doc.documentElement : doc, facade);
   if (nodes.some((n) => n.nodeType !== 1)) {
     throw new Error('Expected view elements');
@@ -122,8 +130,10 @@ function evaluate({root, selector, scoped}: XPathRequest) {
   return {indices, reusable: !scoped && canReuseXPath(selector)};
 }
 
-try {
-  parentPort?.postMessage(evaluate(workerData));
-} catch (err) {
-  parentPort?.postMessage({error: String((err as Error).message).slice(0, 1024)});
-}
+parentPort?.on('message', (request: XPathRequest) => {
+  try {
+    parentPort?.postMessage(evaluate(request));
+  } catch (err) {
+    parentPort?.postMessage({error: String((err as Error).message).slice(0, 1024)});
+  }
+});

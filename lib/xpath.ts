@@ -1,5 +1,5 @@
 /** Keep XPath parsing and evaluation outside the Appium process. */
-import {fork} from 'node:child_process';
+import {fork, type ChildProcess} from 'node:child_process';
 
 import {errors} from 'appium/driver.js';
 
@@ -13,7 +13,7 @@ export interface XPathNode {
 
 /** A single document or subtree lookup. */
 export interface XPathRequest {
-  root: XPathNode;
+  root?: XPathNode;
   selector: string;
   scoped: boolean;
 }
@@ -23,37 +23,101 @@ interface Result {
   reusable: boolean;
 }
 
-/** Discard the evaluator after each lookup, including on timeout or heap exhaustion. */
-export async function runXPath(request: XPathRequest, timeoutMs = 5000): Promise<Result> {
+type Reply = Result | {error: string};
+
+function startEvaluator() {
   const env = {...process.env};
   for (const key of Object.keys(env)) {
     if (key.toUpperCase() === 'NODE_OPTIONS') {
       delete env[key];
     }
   }
-  const child = fork(new URL('./xpath-process.js', import.meta.url), [String(timeoutMs)], {
+  return fork(new URL('./xpath-process.js', import.meta.url), [], {
     execArgv: ['--max-old-space-size=256'],
     env,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await new Promise<Result>((resolve, reject) => {
-      const fail = (message: string) => reject(new errors.InvalidSelectorError(message));
-      timer = setTimeout(() => fail('XPath evaluation timed out'), timeoutMs);
-      child.once('error', reject);
-      child.once('exit', () => fail('XPath evaluator stopped before returning a result'));
-      child.once('message', (reply: Result | {error: string}) => {
-        if ('error' in reply) {
-          fail(reply.error);
-        } else {
-          resolve(reply);
-        }
-      });
-      child.send(request);
+}
+
+/** Serialize queries per session. The evaluator holds just the last DOM. */
+export class XPathEvaluator {
+  private child?: ChildProcess;
+  private root?: XPathNode;
+  private idle?: NodeJS.Timeout;
+  private tail = Promise.resolve();
+  private closed = false;
+  private pending?: {resolve: (reply: Reply) => void; reject: (reason: Error) => void};
+
+  run(request: Required<XPathRequest>, timeoutMs = 5000) {
+    const result = this.tail.then(() => this.evaluate(request, timeoutMs));
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  close() {
+    this.closed = true;
+    this.stop('XPath evaluator closed');
+  }
+
+  private stop(reason: string) {
+    clearTimeout(this.idle);
+    const child = this.child;
+    this.child = undefined;
+    this.root = undefined;
+    this.pending?.reject(new errors.InvalidSelectorError(reason));
+    this.pending = undefined;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL');
+    }
+  }
+
+  private start() {
+    const child = startEvaluator();
+    const failed = () => {
+      if (this.child === child) {
+        this.stop('XPath evaluator stopped before returning a result');
+      }
+    };
+    child.on('error', failed);
+    child.once('exit', failed);
+    child.once('disconnect', failed);
+    child.on('message', (reply: Reply) => {
+      if (this.child === child) {
+        this.pending?.resolve(reply);
+      }
     });
-  } finally {
-    clearTimeout(timer);
-    child.kill('SIGKILL');
+    return child;
+  }
+
+  private async evaluate({root, selector, scoped}: Required<XPathRequest>, timeoutMs: number) {
+    if (this.closed) {
+      throw new errors.InvalidSelectorError('XPath evaluator closed');
+    }
+    clearTimeout(this.idle);
+    const child = (this.child ??= this.start());
+    const timer = setTimeout(() => this.stop('XPath evaluation timed out'), timeoutMs);
+    try {
+      const reply = await new Promise<Reply>((resolve, reject) => {
+        this.pending = {resolve, reject};
+        child.send({root: this.root === root ? undefined : root, selector, scoped, timeoutMs});
+      });
+      // Only omit the input after a successful exchange with this process.
+      this.root = 'error' in reply ? undefined : root;
+      if ('error' in reply) {
+        throw new errors.InvalidSelectorError(reply.error);
+      }
+      return reply;
+    } finally {
+      clearTimeout(timer);
+      this.pending = undefined;
+      if (this.child === child) {
+        child.unref();
+        child.channel?.unref();
+        this.idle = setTimeout(() => this.stop('XPath evaluator idle'), 30_000).unref();
+      }
+    }
   }
 }

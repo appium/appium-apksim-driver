@@ -6,20 +6,23 @@ import fontoxpath from 'fontoxpath';
 
 import {ApkSimDriver} from '../../lib/driver.js';
 import {locate, snapshot, type View} from '../../lib/source.js';
-import {runXPath} from '../../lib/xpath.js';
+import {XPathEvaluator} from '../../lib/xpath.js';
 
-test('a timed-out XPath leaves the next evaluation usable', async () => {
+test('a timed-out XPath leaves the next evaluation usable', async (t) => {
+  const evaluator = new XPathEvaluator();
+  t.after(() => evaluator.close());
   const request = {root: {tag: 'Panel', attrs: {}, index: 0, children: []}, selector: '//Panel', scoped: false};
-  await assert.rejects(runXPath(request, 1), {name: 'InvalidSelectorError', message: /timed out/});
-  assert.deepEqual((await runXPath(request)).indices, [0]);
+  await assert.rejects(evaluator.run(request, 1), {name: 'InvalidSelectorError', message: /timed out/});
+  assert.deepEqual((await evaluator.run(request)).indices, [0]);
 });
 
 test('the XPath subprocess ignores inherited Node options', async () => {
   const previous = process.env.NODE_OPTIONS;
   try {
     process.env.NODE_OPTIONS = '--invalid-test-option';
-    const tree = await fixture().driver.tree();
-    assert.ok((await locate(tree, 'xpath', '//*')).length);
+    const {driver} = fixture();
+    assert.ok((await driver.findElOrEls('xpath', '//*', true)).length);
+    await driver.deleteSession();
   } finally {
     if (previous === undefined) {
       delete process.env.NODE_OPTIONS;
@@ -451,4 +454,41 @@ test('a failed lookup propagates the original error without retrying', async () 
   driver.implicitWaitMs = 500;
   await assert.rejects(driver.findElOrEls('id', 'entry', true), (err) => err === failure);
   assert.equal(calls, 1);
+});
+
+test('XPath serializes different snapshots and reuses only the last input', async (t) => {
+  const evaluator = new XPathEvaluator();
+  t.after(() => evaluator.close());
+  let transfers = 0;
+  const root = {
+    tag: 'Panel',
+    get attrs() {
+      transfers++;
+      return {};
+    },
+    index: 0,
+    children: [],
+  };
+  const request = {root, selector: '//Panel', scoped: false};
+  const other = {...request, root: {tag: 'Label', attrs: {}, index: 1, children: []}};
+  const results = await Promise.all([request, request, other, request].map((query) => evaluator.run(query)));
+  assert.deepEqual(
+    results.map(({indices}) => indices),
+    [[0], [0], [], [0]],
+  );
+  assert.equal(transfers, 2);
+  await assert.rejects(evaluator.run({...request, selector: '//['}), {name: 'InvalidSelectorError'});
+  assert.deepEqual((await evaluator.run(request)).indices, [0]);
+});
+
+test('closing the XPath evaluator cancels pending and queued work', async () => {
+  const evaluator = new XPathEvaluator();
+  const request = {root: {tag: 'Panel', attrs: {}, children: []}, selector: '//*', scoped: false};
+  const pending = evaluator.run(request);
+  const queued = evaluator.run(request);
+  await Promise.resolve();
+  evaluator.close();
+  await assert.rejects(pending, /closed/);
+  await assert.rejects(queued, /closed/);
+  await assert.rejects(evaluator.run(request), /closed/);
 });
