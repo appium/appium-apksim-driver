@@ -78,27 +78,31 @@ export async function openBridge(warn: (message: string) => void) {
       const Timeout = scriptTimeout === undefined ? errors.TimeoutError : errors.ScriptTimeoutError;
       const timeout = scriptTimeout === undefined ? WEBVIEW_SCRIPT_TIMEOUT_MS : scriptTimeout;
       const line = await request(current, js, timeout, Timeout);
-      let reply;
-      try {
-        reply = JSON.parse(line);
-      } catch (err) {
-        throw new errors.JavaScriptError('Malformed WebView reply', err as Error);
-      }
-      if (!reply || typeof reply !== 'object' || Array.isArray(reply)) {
-        throw new errors.JavaScriptError('WebView evaluation failed');
-      }
-      if (reply.timeout) {
-        throw new Timeout();
-      }
-      if (reply.stale) {
-        throw new errors.StaleElementReferenceError();
-      }
-      if ('message' in reply) {
-        throw new errors.JavaScriptError(String(reply.message));
-      }
-      return reply.value ?? null;
+      return parseReply(line, Timeout);
     },
   };
+}
+
+function parseReply(line: string, Timeout: new () => Error) {
+  let reply;
+  try {
+    reply = JSON.parse(line);
+  } catch (err) {
+    throw new errors.JavaScriptError('Malformed WebView reply', err as Error);
+  }
+  if (!reply || typeof reply !== 'object' || Array.isArray(reply)) {
+    throw new errors.JavaScriptError('WebView evaluation failed');
+  }
+  if (reply.timeout) {
+    throw new Timeout();
+  }
+  if (reply.stale) {
+    throw new errors.StaleElementReferenceError();
+  }
+  if ('message' in reply) {
+    throw new errors.JavaScriptError(String(reply.message));
+  }
+  return reply.value ?? null;
 }
 
 // Serialized into the page by evaluateJavascript. Keep element IDs scoped to this document.
@@ -157,10 +161,7 @@ function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxR
     }
     return {value};
   } catch (err) {
-    return {
-      message: String(err),
-      stale: err instanceof StaleElementReferenceError,
-    };
+    return {message: String(err), stale: err instanceof StaleElementReferenceError};
   }
 }
 
@@ -178,8 +179,10 @@ const selectors: Record<string, (query: string, parent?: Element) => Node[]> = {
     return nodes;
   },
 };
+/** Locator names exposed while the WebView context is active. */
 export const webStrategies = Object.keys(selectors);
 
+/** Evaluate a DOM selector and translate selector errors for WebDriver. */
 export async function findWeb(
   bridge: Awaited<ReturnType<typeof openBridge>>,
   strategy: string,
@@ -206,6 +209,7 @@ export async function findWeb(
   }
 }
 
+/** Self-contained element commands serialized into the page. */
 export const webCommands = {
   getText: (e: HTMLElement) => e.innerText ?? e.textContent,
   getName: (e: HTMLElement) => e.localName,

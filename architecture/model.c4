@@ -18,6 +18,14 @@ model {
       description 'Manage private X11 displays'
       metadata { paths 'lib/display.ts' }
     }
+    elements = component 'elements.ts' {
+      description 'Maintain native element references across snapshots'
+      metadata { paths 'lib/elements.ts' }
+    }
+    gestures = component 'gestures.ts' {
+      description 'Resolve origins and execute native gestures'
+      metadata { paths 'lib/gestures.ts' }
+    }
     driver = component 'driver.ts' {
       description 'Route WebDriver commands and coordinate sessions'
       metadata { paths 'lib/driver.ts' }
@@ -51,6 +59,15 @@ model {
   appium-apksim-driver.device -> appium-apksim-driver.socket
   appium-apksim-driver.device -> appium-apksim-driver.source
   appium-apksim-driver.display -> appium-apksim-driver.constants
+  appium-apksim-driver.driver -> appium-apksim-driver.elements
+  appium-apksim-driver.driver -> appium-apksim-driver.gestures
+  appium-apksim-driver.elements -> appium-apksim-driver.constants
+  appium-apksim-driver.elements -> appium-apksim-driver.source
+  appium-apksim-driver.gestures -> appium-apksim-driver.actions
+  appium-apksim-driver.gestures -> appium-apksim-driver.constants
+  appium-apksim-driver.gestures -> appium-apksim-driver.device
+  appium-apksim-driver.gestures -> appium-apksim-driver.elements
+  appium-apksim-driver.gestures -> appium-apksim-driver.source
   appium-apksim-driver.driver -> appium-apksim-driver.actions
   appium-apksim-driver.driver -> appium-apksim-driver.constants
   appium-apksim-driver.driver -> appium-apksim-driver.device

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
+import type {Source} from '../lib/actions.js';
 import {ELEMENT_KEY} from '../lib/constants.js';
-import {ApkSimDriver, type Source} from '../lib/driver.js';
+import {ApkSimDriver} from '../lib/driver.js';
 import {snapshot} from '../lib/source.js';
 
 function fixture() {

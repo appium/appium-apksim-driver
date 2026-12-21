@@ -34,7 +34,7 @@ async function prepare(Driver) {
     result.bytes += dump.length;
     return dump;
   };
-  driver.touch = async (touch) => {
+  driver.gestures.touch = async (touch) => {
     result.touch = touch;
   };
   return async () => {

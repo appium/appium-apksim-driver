@@ -14,6 +14,7 @@ import {errors} from 'appium/driver.js';
 
 import {MAX_RESPONSE_BYTES, SOCKET_IDLE_MS, SOCKET_MAX_AGE_MS, SOCKET_TIMEOUT_MS} from './constants.js';
 
+/** Resolve a validated instance name to its local control socket. */
 export function socketPath(instance: unknown) {
   if (typeof instance !== 'string' || !/^[a-zA-Z0-9_][\w.-]*$/.test(instance)) {
     throw new errors.InvalidArgumentError('Invalid instance name');
@@ -80,6 +81,7 @@ async function readFrame(connection: Connection): Promise<Buffer> {
   }
 }
 
+/** Serialize framed commands and retire idle or expired connections. */
 export class ControlSocket {
   private connection?: Connection;
   private idle?: NodeJS.Timeout;
@@ -168,7 +170,7 @@ export class ControlSocket {
   }
 }
 
-// Launch probes and shutdown must leave the instance available immediately.
+/** Send a one-off command and release the socket immediately after launch probes or shutdown. */
 export function request(path: string, command: string, timeout = SOCKET_TIMEOUT_MS) {
   return new ControlSocket(path, 0).request(command, timeout);
 }
