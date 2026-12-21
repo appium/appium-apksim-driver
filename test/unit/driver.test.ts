@@ -389,3 +389,49 @@ test('Appium dispatches commands from every mixin on the same session', async (t
   await driver.executeCommand('clear', id);
   assert.deepEqual(commands, ['screenshot', 'input delete 4 4']);
 });
+
+test('element screenshot bursts bound captures and recover after an error', async () => {
+  const driver = new ApkSimDriver();
+  driver.getElementRect = async () => ({x: 0, y: 0, width: 1, height: 1});
+  const frame = PNG.sync.write(new PNG({width: 2, height: 2}));
+  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  let calls = 0;
+  driver.command = async () => {
+    const count = ++calls;
+    if (count === 2) {
+      entered.resolve();
+    }
+    await release.promise;
+    return count === 1 ? Buffer.from('invalid') : frame;
+  };
+  const results = Promise.allSettled(Array.from({length: 6}, () => driver.getElementScreenshot('test')));
+  await entered.promise;
+  const initial = calls;
+  release.resolve();
+  const settled = await results;
+  assert.equal(initial, 2);
+  assert.equal(settled.filter((r) => r.status === 'fulfilled').length, 5);
+});
+
+test('deletion cancels queued element screenshots before fetching another frame', async () => {
+  const driver = new ApkSimDriver();
+  const gate = Promise.withResolvers<void>();
+  let calls = 0;
+  driver.getElementRect = async () => {
+    calls++;
+    await gate.promise;
+    return {x: 0, y: 0, width: 1, height: 1};
+  };
+  driver.command = async () => {
+    throw new Error('unexpected capture');
+  };
+  const results = Promise.allSettled(Array.from({length: 4}, () => driver.getElementScreenshot('test')));
+  await driver.deleteSession();
+  gate.resolve();
+  for (const result of await results) {
+    assert.equal(result.status, 'rejected');
+    assert.equal(result.reason.name, 'NoSuchDriverError');
+  }
+  assert.equal(calls, 2);
+});
