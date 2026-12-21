@@ -106,7 +106,13 @@ export async function runWebScript(
   const timeout = scriptTimeout === undefined ? WEBVIEW_SCRIPT_TIMEOUT_MS : scriptTimeout;
   const deadline = timeout === null ? null : performance.now() + timeout;
   let reply = parseReply(await send(js, timeout, Timeout), Timeout);
+  if (!reply.pending) {
+    return reply.value ?? null;
+  }
+  // Read an already resolved Promise immediately. Back off for slow scripts
+  // so pending fetches do not keep posting work to the Android UI thread.
   const poll = 'document.__apksimRead?.(' + JSON.stringify(id) + ')';
+  let delay = 4;
   while (reply.pending) {
     const remaining = deadline === null ? null : Math.ceil(deadline - performance.now());
     if (remaining !== null && remaining <= 0) {
@@ -114,7 +120,12 @@ export async function runWebScript(
     }
     reply = parseReply(await send(poll, remaining, Timeout), Timeout);
     if (reply.pending) {
-      await wait(Math.min(10, remaining ?? 10));
+      const budget = deadline === null ? Infinity : deadline - performance.now();
+      if (budget <= 0) {
+        throw new Timeout();
+      }
+      await wait(Math.min(delay, Math.ceil(budget / 2)));
+      delay = Math.min(delay * 2, 40);
     }
   }
   return reply.value ?? null;
@@ -205,7 +216,8 @@ function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxR
   delete page.__apksimRead;
   try {
     const value = Function(script).apply(window, args.map(unwrap));
-    if (typeof value?.then !== 'function') {
+    const then = value?.then;
+    if (typeof then !== 'function') {
       return success(value);
     }
     let result: ReturnType<typeof success> | ReturnType<typeof failure> | undefined;
@@ -222,7 +234,12 @@ function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxR
     const read = page.__apksimRead;
     async function settle() {
       try {
-        const resolved = await value;
+        const resolved =
+          value instanceof Promise && then === Promise.prototype.then
+            ? await value
+            : await new Promise((resolve, reject) => {
+                then.call(value, resolve, reject);
+              });
         if (page.__apksimRead === read) {
           result = success(resolved);
         }

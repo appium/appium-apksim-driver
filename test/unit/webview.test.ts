@@ -79,3 +79,32 @@ test('serialized option clicks select, toggle, and respect disabled options', ()
   );
   assert.deepEqual(JSON.parse(result), [true, false, false, ['input', 'change', 'input']]);
 });
+
+test('a thenable getter is read only once', async () => {
+  const {execute} = page();
+  assert.equal(
+    await execute(`
+    let seen=false;
+    return {get then() {
+      if(seen) throw new Error("read twice");
+      seen=true;
+      return resolve=>resolve(42);
+    }};
+  `),
+    42,
+  );
+});
+
+test('pending scripts back off without re-running the body or resetting their timeout', async () => {
+  let calls = 0;
+  const remaining: number[] = [];
+  const result = await runWebScript('return pending', [], 2000, async (js, ms) => {
+    calls++;
+    assert.equal(js.includes('return pending'), calls === 1);
+    remaining.push(Number(ms));
+    return JSON.stringify(calls === 6 ? {value: 42} : {pending: true});
+  });
+  assert.equal(result, 42);
+  assert.equal(remaining[0], 2000);
+  assert.ok(remaining[5] < 1960);
+});
