@@ -350,26 +350,52 @@ function xpathDocument(tree: Tree, context?: Item) {
 }
 
 function evaluateXPath(tree: Tree, selector: string, scope?: Item) {
+  validateXPath(selector);
+  const {doc, records} = xpathDocument(tree, scope);
+  let nodes;
   try {
-    // Ranges can generate sequences unrelated to the size of the view tree.
-    // Check the parsed operator so a literal like "1 to 3" remains searchable.
-    if (selector.includes('to') && parseSelector(selector).getElementsByTagNameNS('*', 'rangeSequenceExpr').length) {
-      throw new errors.InvalidSelectorError('XPath range expressions are unsupported');
-    }
-    // Evaluate directly so XPath 2 functions never pay for a failed XPath 1 pass.
-    const {doc, records} = xpathDocument(tree, scope);
     const context = scope ? doc.documentElement : doc;
-    const nodes = fontoxpath.evaluateXPathToNodes(selector, context, facade);
-    if (nodes.some((n) => n.nodeType !== 1)) {
-      throw new errors.InvalidSelectorError('Expected view elements');
-    }
-    return nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
+    // Evaluate directly so XPath 2 functions never pay for a failed XPath 1 pass.
+    nodes = fontoxpath.evaluateXPathToNodes(selector, context, facade);
   } catch (err) {
-    if (err instanceof errors.InvalidSelectorError) {
-      throw err;
-    }
     const cause = err as Error;
     throw new errors.InvalidSelectorError(cause.message, cause);
+  }
+  if (nodes.some((n) => n.nodeType !== 1)) {
+    throw new errors.InvalidSelectorError('Expected view elements');
+  }
+  return nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
+}
+
+function validateXPath(selector: string) {
+  // Ordinary paths need no extra parse. Inspect syntax rather than matching
+  // literals, which may contain operator names or even complete XPath queries.
+  if (!selector.includes('to') && !selector.includes(':') && !selector.includes('function-lookup')) {
+    return;
+  }
+  let ast;
+  try {
+    ast = parseSelector(selector);
+  } catch (err) {
+    const cause = err as Error;
+    throw new errors.InvalidSelectorError(cause.message, cause);
+  }
+  if (ast.getElementsByTagNameNS('*', 'rangeSequenceExpr').length) {
+    throw new errors.InvalidSelectorError('XPath range expressions are unsupported');
+  }
+  // Dynamic evaluation could generate an unchecked selector at runtime.
+  // Calls and named references use functionName. Arrow calls use EQName
+  // and may carry only a prefix, without a resolved namespace URI.
+  for (const name of ['functionName', 'EQName']) {
+    for (const fn of Array.from(ast.getElementsByTagNameNS('*', name))) {
+      if (
+        fn.textContent === 'function-lookup' ||
+        fn.getAttribute('xqx:prefix') === 'fontoxpath' ||
+        fn.getAttribute('xqx:URI') === 'http://fontoxml.com/fontoxpath'
+      ) {
+        throw new errors.InvalidSelectorError('FontoXPath extensions and function-lookup are unsupported');
+      }
+    }
   }
 }
 
