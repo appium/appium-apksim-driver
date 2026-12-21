@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ELEMENT_KEY as key} from '../../lib/constants.ts';
 
 /** Time the same warm HTTP requests on each driver, keeping the Compose screen unchanged. */
-export async function lookup(cmd, row) {
+export async function lookup(cmd, row, samplesPerCase) {
   const find = async (using, value) => {
     const el = await cmd('/element', {using, value});
     assert(el[key]);
@@ -26,6 +26,16 @@ export async function lookup(cmd, row) {
     entries.push(entries.shift());
   }
   for (const [name, fn] of entries) {
+    if (samplesPerCase) {
+      const samples = [];
+      for (let i = 0; i < samplesPerCase; i++) {
+        const start = performance.now();
+        await fn();
+        samples.push(performance.now() - start);
+      }
+      row[name] = samples;
+      continue;
+    }
     const start = performance.now();
     for (let i = 0; i < 100; i++) {
       await fn();

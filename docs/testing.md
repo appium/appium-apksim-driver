@@ -181,6 +181,20 @@ The WSL job checks the Linux kernel version and runs Node.js, Ruby, Appium
 and Android CLI inside the distribution. Performance results vary by host.
 See [benchmark setups](comparisons.md) before comparing runs.
 
+## PR performance reports
+
+The Android workflow compares the PR merge build with the exact base commit
+on one Ubuntu x64 runner. Both drivers attach to the same live Compose app.
+The [paired benchmark](../test/bench/paired.mjs) warms up both builds, then
+alternates their order across four rounds of 25 requests per operation.
+The table shows median and p95 HTTP latency in milliseconds. A positive
+median change means a slower PR. Timings alone never fail the check.
+
+Find the table in the Actions job summary and download the raw JSON lines
+from the `apksim-latency` artifact for 14 days. For same-repository PRs,
+the workflow updates one comment per PR. Fork and Dependabot runs use
+the summary and artifact only.
+
 ## Diagnosing Windows launch failures
 
 A successful driver registration on native Windows only verifies that

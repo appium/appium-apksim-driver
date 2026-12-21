@@ -174,3 +174,89 @@ jobs:
             sources/source-ApkSim-ubuntu-24.04/compose.xml \
             sources/source-ApkSim-macos-15/compose.xml \
             sources/source-ApkSim-wsl/compose.xml
+
+  performance:
+    name: Compare ApkSim command latency
+    needs: fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .lab/base
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-fixtures
+          path: fixtures
+      - name: Build both revisions and prepare Linux graphics
+        run: |
+          for dir in .lab/base .; do
+            (cd "$dir" && npm install && npm run build)
+          done
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
+      - name: Measure both builds on one live Compose screen
+        env:
+          PLATFORM: linux_x86_64
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          export APPIUM_HOME="$RUNNER_TEMP/apksim-perf"
+          mkdir -p "$APPIUM_HOME"
+          source test/ci/android-cli.sh
+          export APKSIM_APP="$PWD/fixtures/compose.apk"
+          node test/bench/paired.mjs .lab/base/build/lib/driver.js samples.jsonl --latency
+          echo '<!-- apksim-command-latency -->' > latency.md
+          node test/ci/latency-report.mjs samples.jsonl >> latency.md
+          echo >> latency.md
+          echo "Base \`${BASE_SHA:0:8}\` · PR \`${HEAD_SHA:0:8}\` (merge build) · [Run and raw samples]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> latency.md
+          cat latency.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apksim-latency
+          path: |
+            latency.md
+            samples.jsonl
+          retention-days: 14
+          if-no-files-found: error
+
+  comment:
+    name: Publish performance results
+    needs: performance
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      pull-requests: write
+    steps:
+      # Do not check out or execute PR code in the job with write access.
+      - uses: actions/download-artifact@v8
+        with:
+          name: apksim-latency
+      - name: Create or update the performance comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          current=$(gh api "$repo/pulls/$PR" --jq '.head.sha')
+          if [[ "$current" != "$HEAD_SHA" ]]; then exit 0; fi
+          comments="$repo/issues/$PR/comments"
+          id=$(gh api --paginate "$comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- apksim-command-latency -->"))) | .id' | head -1)
+          if [[ -n "$id" ]]; then
+            gh api --silent --method PATCH "$repo/issues/comments/$id" -F body=@latency.md
+          else
+            gh api --silent --method POST "$comments" -F body=@latency.md
+          fi
