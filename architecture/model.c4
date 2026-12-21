@@ -38,6 +38,10 @@ model {
       description 'Launch and stop managed simulator processes'
       metadata { paths 'lib/launch.ts' }
     }
+    poll = component 'poll.ts' {
+      description 'Wait for readiness while preserving operation errors'
+      metadata { paths 'lib/poll.ts' }
+    }
     recording = component 'recording.ts' {
       description 'Control recording and deliver videos'
       metadata { paths 'lib/recording.ts' }
@@ -56,6 +60,9 @@ model {
     }
   }
 
+  appium-apksim-driver.device -> appium-apksim-driver.poll
+  appium-apksim-driver.driver -> appium-apksim-driver.poll
+  appium-apksim-driver.launch -> appium-apksim-driver.poll
   appium-apksim-driver.actions -> appium-apksim-driver.constants
   appium-apksim-driver.device -> appium-apksim-driver.constants
   appium-apksim-driver.device -> appium-apksim-driver.launch

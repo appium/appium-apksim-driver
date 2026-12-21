@@ -8,7 +8,6 @@
  */
 
 import {posix} from 'node:path';
-import {setTimeout as wait} from 'node:timers/promises';
 
 import {ApkSimArgumentError} from '@appium/apksim';
 import {DeviceSettings, errors} from 'appium/driver.js';
@@ -32,6 +31,7 @@ import {DeviceDriver} from './device.js';
 import {ElementRegistry} from './elements.js';
 import {Gestures} from './gestures.js';
 import {hasNativeLaunchOptions, launch, type LaunchOptions} from './launch.js';
+import {poll} from './poll.js';
 import type {RecordingOptions} from './recording.js';
 import {ControlSocket, socketPath} from './socket.js';
 import {isEditor, focusedWindow, locate, serialize, snapshot, type Tree} from './source.js';
@@ -163,21 +163,21 @@ class SessionDriver extends DeviceDriver {
     many: boolean,
     context?: string,
   ): Promise<ElementRef | ElementRef[]> {
-    const deadline = performance.now() + (this.implicitWaitMs ?? 0);
-    let nodes;
-    for (;;) {
-      if (this.context === NATIVE_CONTEXT) {
-        const tree = await this.tree();
-        nodes = locate(tree, strategy, selector, context ? this.elements.resolve(tree, context) : undefined);
-      } else {
-        nodes = await findWeb(this.webBridge, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);
-      }
-      const remaining = deadline - performance.now();
-      if (nodes.length || !(remaining > 0)) {
-        break;
-      }
-      await wait(Math.min(POLL_INTERVAL_MS, remaining));
-    }
+    const nodes =
+      (await poll(
+        async () => {
+          let matches;
+          if (this.context === NATIVE_CONTEXT) {
+            const tree = await this.tree();
+            matches = locate(tree, strategy, selector, context ? this.elements.resolve(tree, context) : undefined);
+          } else {
+            matches = await findWeb(this.webBridge, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);
+          }
+          return matches.length ? matches : undefined;
+        },
+        this.implicitWaitMs ?? 0,
+        POLL_INTERVAL_MS,
+      )) ?? [];
     if (this.context !== NATIVE_CONTEXT) {
       if (!many && !nodes.length) {
         throw new errors.NoSuchElementError();
@@ -217,28 +217,30 @@ class SessionDriver extends DeviceDriver {
       appWaitActivity = appActivity,
       appWaitDuration = DEFAULT_APP_WAIT_MS,
     } = this.opts;
-    const deadline = performance.now() + appWaitDuration;
+    let lastWindow = '';
     const patterns = appWaitActivity?.split(',').map((name) => name.trim());
-    for (;;) {
-      const {packageName, activity} = await this.windowInfo();
-      const full = activity?.startsWith('.') ? packageName + activity : activity;
-      const packageReady = !appWaitPackage || packageName === appWaitPackage;
-      const activityReady =
-        !patterns ||
-        (full &&
-          patterns.some((pattern) =>
-            posix.matchesGlob(full, pattern.startsWith('.') ? packageName + pattern : pattern),
-          ));
-      if (packageReady && activityReady) {
-        return packageName;
-      }
-      const remaining = deadline - performance.now();
-      if (remaining <= 0) {
-        const expected = `${appWaitPackage ?? '*'}/${appWaitActivity ?? '*'}`;
-        throw new errors.TimeoutError(`Timed out waiting for ${expected}. Last window was ${packageName}/${activity}`);
-      }
-      await wait(Math.min(POLL_INTERVAL_MS, remaining));
+    const match = await poll(
+      async () => {
+        const {packageName, activity} = await this.windowInfo();
+        lastWindow = `${packageName}/${activity}`;
+        const full = activity?.startsWith('.') ? packageName + activity : activity;
+        const packageReady = !appWaitPackage || packageName === appWaitPackage;
+        const activityReady =
+          !patterns ||
+          (full &&
+            patterns.some((pattern) =>
+              posix.matchesGlob(full, pattern.startsWith('.') ? packageName + pattern : pattern),
+            ));
+        return packageReady && activityReady ? {packageName} : undefined;
+      },
+      appWaitDuration,
+      POLL_INTERVAL_MS,
+    );
+    if (!match) {
+      const expected = `${appWaitPackage ?? '*'}/${appWaitActivity ?? '*'}`;
+      throw new errors.TimeoutError(`Timed out waiting for ${expected}. Last window was ${lastWindow}`);
     }
+    return match.packageName;
   }
 
   async getCurrentPackage() {
@@ -276,19 +278,25 @@ class SessionDriver extends DeviceDriver {
     if (!view.focused) {
       await this.tap(item);
     }
-    const deadline = performance.now() + EDITOR_FOCUS_TIMEOUT_MS;
-    do {
-      const ime = JSON.parse((await this.command('input ime')).toString());
-      // In Compose the host may report "none" until the first commitText.
-      const active = (ime.connection && ime.connection !== 'none') || ime.lastStartInput?.includes('connection=true');
-      if (active) {
-        const current = (await this.current(id)).view;
-        if (current.focused) {
-          return current;
+    const editor = await poll(
+      async () => {
+        const ime = JSON.parse((await this.command('input ime')).toString());
+        // In Compose the host may report "none" until the first commitText.
+        const active = (ime.connection && ime.connection !== 'none') || ime.lastStartInput?.includes('connection=true');
+        if (active) {
+          const current = (await this.current(id)).view;
+          if (current.focused) {
+            return current;
+          }
         }
-      }
-      await wait(30);
-    } while (performance.now() < deadline);
+        return undefined;
+      },
+      EDITOR_FOCUS_TIMEOUT_MS,
+      30,
+    );
+    if (editor) {
+      return editor;
+    }
     throw new errors.ElementNotInteractableError('No input connection for the requested field');
   }
 

@@ -33,6 +33,7 @@ import {
   WEBVIEW_RUNNER,
 } from './constants.js';
 import {startDisplay} from './display.js';
+import {poll} from './poll.js';
 import {request, socketPath} from './socket.js';
 
 /** Validated session inputs used to launch a managed app or runner. */
@@ -294,13 +295,19 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
   }
 
   try {
-    const deadline = performance.now() + LAUNCH_TIMEOUT_MS;
-    while (run.process.isRunning && performance.now() < deadline) {
-      const ready = runnerReady ? runnerReady() : await hasViewRoot(path);
-      if (ready) {
-        return {stopApp, pid: run.process.pid};
-      }
-      await wait(runnerReady ? 50 : 40);
+    const state = await poll(
+      async () => {
+        if (!run.process.isRunning) {
+          return 'exited';
+        }
+        const ready = runnerReady ? runnerReady() : await hasViewRoot(path);
+        return ready ? 'ready' : undefined;
+      },
+      LAUNCH_TIMEOUT_MS,
+      runnerReady ? 50 : 40,
+    );
+    if (state === 'ready') {
+      return {stopApp, pid: run.process.pid};
     }
     throw await launchFailure(run, command, () => diagnostic);
   } catch (err) {
