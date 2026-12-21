@@ -4,9 +4,9 @@ import {test} from 'node:test';
 
 import {errors} from 'appium/driver.js';
 
-import {ApkSimDriver} from '../lib/driver.js';
-import {appOptions} from '../lib/launch.js';
-import {snapshot} from '../lib/source.js';
+import {ApkSimDriver} from '../../lib/driver.js';
+import {appOptions} from '../../lib/launch.js';
+import {snapshot} from '../../lib/source.js';
 
 function simulator(responses: Record<string, unknown> = {}) {
   const driver = new ApkSimDriver();

@@ -92,7 +92,7 @@ The [WebView runner](#webview) waits for its own bridge instead.
 Session deletion closes the connection and [clears element references,
 the last view dump and the parsed tree](../lib/device.ts). Only managed
 sessions stop the app process. After reattaching to a running app, locate
-elements again even if the screen looks unchanged. The [device tests](../test/device.test.ts)
+elements again even if the screen looks unchanged. The [device tests](../test/unit/device.test.ts)
 check that an attached session cannot stop the caller's app.
 
 The launcher passes arguments as an array. Supply raw paths to the API without
