@@ -6,7 +6,9 @@ import {errors} from 'appium/driver.js';
 /** XML-visible fields and the index into the parent's element list. */
 export interface XPathNode {
   tag: string;
-  attrs: Record<string, string>;
+  keys?: string[];
+  // JSON encodes holes as null. Numbers are reserved for boolean flags.
+  attrs: (string | number | null)[];
   index?: number;
   children: XPathNode[];
 }

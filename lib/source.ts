@@ -310,17 +310,22 @@ export function serialize(item: Root): string {
 // Transfer only XML-visible data. Keep WebDriver element identities in the parent.
 function prepareXPath(root: Root) {
   const items: Item[] = [];
+  // All views share the same attribute names. Only the hierarchy has a
+  // different schema. Send each list once in document order.
   function project(item: Root | Item): XPathNode {
-    const attrs: Record<string, string> = {};
     const fields = attributes(item);
+    const keys = items.length ? undefined : Object.keys(fields);
+    const index = 'view' in item ? items.push(item) - 1 : undefined;
+    const attrs: XPathNode['attrs'] = [];
+    let column = 0;
     for (const key in fields) {
       const value = fields[key];
       if (value != null) {
-        attrs[key] = xmlValue(value);
+        attrs[column] = typeof value === 'boolean' ? Number(value) : xmlValue(value);
       }
+      column++;
     }
-    const index = 'view' in item ? items.push(item) - 1 : undefined;
-    return {tag: item.tag, attrs, index, children: item.children.map(project)};
+    return {tag: item.tag, keys, attrs, index, children: item.children.map(project)};
   }
   return {node: project(root), items};
 }

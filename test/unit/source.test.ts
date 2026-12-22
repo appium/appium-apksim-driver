@@ -26,7 +26,7 @@ test('native sessions prepare one XPath child and release it on deletion', async
   const evaluator = (driver as unknown as {xpath: XPathEvaluator}).xpath;
   const child = xpathChild(evaluator);
   assert.ok(child);
-  const request = {root: {tag: 'Panel', attrs: {}, index: 0, children: []}, selector: '//Panel', scoped: false};
+  const request = {root: {tag: 'Panel', attrs: [], index: 0, children: []}, selector: '//Panel', scoped: false};
   assert.deepEqual((await evaluator.run(request)).indices, [0]);
   assert.equal(xpathChild(evaluator), child);
   await driver.deleteSession();
@@ -44,7 +44,7 @@ test('closing before scheduled XPath startup skips the fork', async () => {
 test('a timed-out XPath leaves the next evaluation usable', async (t) => {
   const evaluator = new XPathEvaluator();
   t.after(() => evaluator.close());
-  const request = {root: {tag: 'Panel', attrs: {}, index: 0, children: []}, selector: '//Panel', scoped: false};
+  const request = {root: {tag: 'Panel', attrs: [], index: 0, children: []}, selector: '//Panel', scoped: false};
   await assert.rejects(evaluator.run(request, 1), {name: 'InvalidSelectorError', message: /timed out/});
   assert.deepEqual((await evaluator.run(request)).indices, [0]);
 });
@@ -505,13 +505,13 @@ test('XPath serializes different snapshots and reuses only the last input', asyn
     tag: 'Panel',
     get attrs() {
       transfers++;
-      return {};
+      return [];
     },
     index: 0,
     children: [],
   };
   const request = {root, selector: '//Panel', scoped: false};
-  const other = {...request, root: {tag: 'Label', attrs: {}, index: 1, children: []}};
+  const other = {...request, root: {tag: 'Label', attrs: [], index: 1, children: []}};
   const results = await Promise.all([request, request, other, request].map((query) => evaluator.run(query)));
   assert.deepEqual(
     results.map(({indices}) => indices),
@@ -530,7 +530,7 @@ test('XPath serializes different snapshots and reuses only the last input', asyn
 
 test('closing the XPath evaluator cancels pending and queued work', async () => {
   const evaluator = new XPathEvaluator();
-  const request = {root: {tag: 'Panel', attrs: {}, children: []}, selector: '//*', scoped: false};
+  const request = {root: {tag: 'Panel', attrs: [], children: []}, selector: '//*', scoped: false};
   const pending = evaluator.run(request);
   const queued = evaluator.run(request);
   await Promise.resolve();
@@ -582,10 +582,31 @@ test('isolated results follow updated matches, changing scopes and rebuilt snaps
 test('stable XPath analysis never reuses results across documents or scopes', async (t) => {
   const evaluator = new XPathEvaluator();
   t.after(() => evaluator.close());
-  const root = {tag: 'Panel', attrs: {text: 'one'}, index: 0, children: []};
+  const root = {tag: 'Panel', keys: ['text'], attrs: ['one'], index: 0, children: []};
   const selector = '//Panel[matches(@text, "^one$")]';
   assert.deepEqual(await evaluator.run({root, selector, scoped: false}), {indices: [0], reusable: true});
-  const changed = {...root, attrs: {text: 'two'}};
+  const changed = {...root, attrs: ['two']};
   assert.deepEqual(await evaluator.run({root: changed, selector, scoped: false}), {indices: [], reusable: true});
   assert.equal((await evaluator.run({root, selector, scoped: true})).reusable, false);
+});
+
+test('compact XPath attributes preserve gaps, ordering and types across sibling views', async () => {
+  const children = [
+    {class: 'Text', text: '', enabled: false},
+    {class: 'Text', text: '0', enabled: true, desc: '1', error: 'last'},
+  ];
+  const tree = snapshot({windows: [{root: {class: 'Panel', children}}, {root: {class: 'Other'}}]}, true);
+  const first = 'Text[@text="" and not(@content-desc) and @enabled="false" and not(@error)]';
+  const second =
+    'Text[@text="0" and @enabled="true" and @content-desc="1" and name(@*[last()])="error" and @error="last"]';
+  const scope = tree.all.find((item) => item.tag === 'Panel')!;
+  for (const context of [undefined, scope]) {
+    const prefix = context ? './/' : '//';
+    const result = await locate(tree, 'xpath', prefix + first + ' | ' + prefix + second, context);
+    assert.deepEqual(
+      result.map((item) => item.view.text),
+      ['', '0'],
+    );
+  }
+  assert.equal((await locate(tree, 'xpath', '//Other[@class="Other" and @text=""]')).length, 1);
 });

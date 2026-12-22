@@ -23,11 +23,13 @@ const STABLE_XPATH_FUNCTIONS = new Set([
 function buildDocument(root: XPathNode) {
   const doc = new DOMImplementation().createDocument(null, root.tag, null);
   const records = new Map<object, number>();
+  let keys: string[] = [];
   function append(item: XPathNode, node: ReturnType<typeof doc.createElement>) {
-    const attrs = item.attrs;
-    for (const key in attrs) {
-      if (attrs[key] != null) {
-        node.setAttribute(key, attrs[key]);
+    keys = item.keys ?? keys;
+    for (let i = 0; i < item.attrs.length; i++) {
+      const value = item.attrs[i];
+      if (value != null) {
+        node.setAttribute(keys[i], typeof value === 'number' ? (value ? 'true' : 'false') : value);
       }
     }
     if (item.index !== undefined) {
@@ -138,10 +140,10 @@ export function evaluate({root, selector, scoped}: XPathRequest) {
 /** Exercise the parser and traversal without retaining the sample document. */
 export function warmUp() {
   try {
-    const view = {tag: 'view', attrs: {text: 'sample'}, children: []};
+    const view = {tag: 'view', attrs: ['sample'], children: []};
     evaluate({
-      root: {tag: 'hierarchy', attrs: {}, children: Array(64).fill(view)},
-      selector: '//view[@text and matches(@text, ".")]',
+      root: {tag: 'hierarchy', keys: ['text'], attrs: [], children: Array(32).fill(view)},
+      selector: '//view[matches(@text, ".")]',
       scoped: false,
     });
   } finally {
