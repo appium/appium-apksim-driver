@@ -3,6 +3,8 @@ import {fork, type ChildProcess} from 'node:child_process';
 
 import {errors} from 'appium/driver.js';
 
+import {planXPath} from './xpath-predicate.js';
+
 /** XML-visible fields and the index into the parent's element list. */
 export interface XPathNode {
   tag: string;
@@ -65,14 +67,14 @@ function updates(before: XPathNode, after: XPathNode) {
   return visit(before, after) ? changes : undefined;
 }
 
-function startEvaluator() {
+function startEvaluator(loadDOM: boolean) {
   const env = {...process.env};
   for (const key of Object.keys(env)) {
     if (key.toUpperCase() === 'NODE_OPTIONS') {
       delete env[key];
     }
   }
-  return fork(new URL('./xpath-process.js', import.meta.url), [], {
+  return fork(new URL('./xpath-process.js', import.meta.url), loadDOM ? ['dom'] : [], {
     execArgv: ['--max-old-space-size=256'],
     env,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -87,6 +89,32 @@ export class XPathEvaluator {
   private tail = Promise.resolve();
   private closed = false;
   private pending?: {resolve: (reply: Reply) => void; reject: (reason: Error) => void};
+
+  // Overlap cold startup with dump-views. Never send a selector or snapshot
+  // until the lookup has a valid context and owns the session queue.
+  prepare(selector: string, scoped: boolean) {
+    if (this.closed || this.child) {
+      return;
+    }
+    const {indexed, predicate} = planXPath(selector, scoped);
+    if (indexed || predicate?.conditions) {
+      return;
+    }
+    try {
+      this.child = this.start(!predicate);
+    } catch {
+      // A failed speculative start must not mask a dump or stale element error.
+      // The actual lookup retries startup and reports any failure.
+      return;
+    }
+    this.park(this.child);
+  }
+
+  private park(child: ChildProcess) {
+    child.unref();
+    child.channel?.unref();
+    this.idle = setTimeout(() => this.stop('XPath evaluator idle'), 30_000).unref();
+  }
 
   run(request: Query, timeoutMs = 5000) {
     const result = this.tail.then(() => this.evaluate(request, timeoutMs));
@@ -114,8 +142,8 @@ export class XPathEvaluator {
     }
   }
 
-  private start() {
-    const child = startEvaluator();
+  private start(loadDOM: boolean) {
+    const child = startEvaluator(loadDOM);
     const failed = () => {
       if (this.child === child) {
         this.stop('XPath evaluator stopped before returning a result');
@@ -137,7 +165,7 @@ export class XPathEvaluator {
       throw new errors.InvalidSelectorError('XPath evaluator closed');
     }
     clearTimeout(this.idle);
-    const child = (this.child ??= this.start());
+    const child = (this.child ??= this.start(!filter));
     const timer = setTimeout(() => this.stop('XPath evaluation timed out'), timeoutMs);
     try {
       const reply = await new Promise<Reply>((resolve, reject) => {
@@ -164,9 +192,7 @@ export class XPathEvaluator {
       clearTimeout(timer);
       this.pending = undefined;
       if (this.child === child) {
-        child.unref();
-        child.channel?.unref();
-        this.idle = setTimeout(() => this.stop('XPath evaluator idle'), 30_000).unref();
+        this.park(child);
       }
     }
   }

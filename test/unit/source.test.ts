@@ -602,7 +602,7 @@ test('regex reuse checks the pattern and each value across fresh snapshots', asy
 test('DOM updates preserve positions and rebuild after structural or attribute changes', async (t) => {
   const evaluator = new XPathEvaluator();
   t.after(() => evaluator.close());
-  const query = '//Text[normalize-space(@text)="yes" and not(@content-desc)]';
+  const query = '//Text[normalize-space(string(@text))="yes" and not(@content-desc)]';
   async function lookup(children: View[]) {
     const tree = snapshot({windows: [{root: {class: 'Panel', children}}]});
     const found = await locate(tree, 'xpath', query, undefined, evaluator);
@@ -635,6 +635,12 @@ test('bounded descendant predicates agree with serialized XPath on fresh snapsho
     '//*[matches(normalize-space(@text),"^Row [0-9]+$") and @resource-id="entry"]',
     '//*[contains(@text,"a and b") and @resource-id="entry"]',
     '//*[lower-case(@text)="outside" and upper-case(@resource-id)="OUTSIDE"]',
+    '//*[@resource-id="entry" and not(@enabled="false")]',
+    '//*[not(@content-desc) and @text]',
+    '//*[not(@missing="") and not(contains(normalize-space(@text),"Row"))]',
+    '//*[not(@text) and @class="hierarchy"]',
+    '//*[not(@text="") and not(@text="Outside")]',
+    '//*[not(matches(@text,"^Row [0-9]+$")) and @enabled="true"]',
     '(//*[@displayed="true" and starts-with(@text,"Row")])[1]',
     '(//*[@displayed="true"])[last()]',
     '(//*[contains(@text,"")])[2]',
@@ -672,9 +678,39 @@ test('compound predicates respect scope and delegate unsupported syntax intact',
     '//*[contains(@text,"hi") or @enabled="false"]',
     '//*[contains(@text="x")]',
     '//*[@text,"x"]',
+    '//*[not(@text="x"]',
+    '//*[not(@text="x"))]',
+    '//*[not(matches(@text,"^A.*"))]',
+    '//*[not(@text="x" and @enabled="true")]',
+    '//*[not(@text) or @enabled]',
     '//*[@text="x" and @enabled="true"][1]',
-    '//*[normalize-space(@text)="x" and @enabled="true" and not(@checked)]',
+    '//*[normalize-space(@text)="x" and @enabled="true" and not(not(@checked))]',
   ]) {
     await assert.rejects(locate(tree, 'xpath', selector, undefined, evaluator), /closed/);
   }
+});
+
+test('starting XPath during a dump preserves transport errors and allows a later lookup', async (t) => {
+  const {driver} = fixture();
+  t.after(() => driver.deleteSession());
+  const tree = driver.tree;
+  const failure = new Error('could not fetch snapshot');
+  driver.tree = async () => {
+    throw failure;
+  };
+  const query = '//android.widget.TextView[not(@text="missing" or @resource-id="entry")]';
+  await assert.rejects(driver.findElOrEls('xpath', query, true), (err) => err === failure);
+  driver.tree = tree;
+  assert.equal((await driver.findElOrEls('xpath', query, true)).length, 1);
+});
+
+test('a prepared evaluator cannot start a query after session close', async () => {
+  const evaluator = new XPathEvaluator();
+  evaluator.prepare('//*', false);
+  evaluator.close();
+  evaluator.prepare('//*', false);
+  await assert.rejects(
+    evaluator.run({root: {tag: 'View', attrs: {}, children: []}, scoped: false, selector: '//*'}),
+    /closed/,
+  );
 });

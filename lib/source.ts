@@ -19,7 +19,7 @@ import {
   XML_ENTITIES,
   XML_ESCAPES,
 } from './constants.js';
-import {descendantPredicate} from './xpath-predicate.js';
+import {planXPath} from './xpath-predicate.js';
 import {XPathEvaluator, type XPathNode} from './xpath.js';
 
 /** Raw simulator view fields used to build the native hierarchy. */
@@ -344,17 +344,13 @@ async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvalu
   if (!context && tree.lastXPath?.selector === selector) {
     return tree.lastXPath.items;
   }
-  const indexed = !context && /^\(\/\/([a-zA-Z_][\w.-]*)\)\[([1-9]\d{0,8})\]$/.exec(selector);
-  if (indexed && indexed[1] !== 'hierarchy') {
+  const {indexed, position, predicate} = planXPath(selector, !!context);
+  if (indexed) {
     let remaining = Number(indexed[2]);
     const item = tree.all.find((item) => item.tag === indexed[1] && --remaining === 0);
     return item ? [item] : [];
   }
-  // Only an outer position applies to the entire result sequence.
-  const position = !context && selector.startsWith('(') && /\)\[([1-9]\d{0,8}|last\(\))\]$/.exec(selector);
-  const path = position ? selector.slice(1, position.index) : selector;
-  const predicate = !context || path.startsWith('.//') ? descendantPredicate(path) : undefined;
-  if (predicate && (!position || predicate.conditions)) {
+  if (predicate) {
     const {tag, conditions} = predicate;
     const prefix = context && context.path + '.';
     const accepts = (item: Root | Item) => {

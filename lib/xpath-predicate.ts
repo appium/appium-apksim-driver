@@ -70,7 +70,7 @@ function transformValue(fn: string, value: string) {
   return value.trim().replace(/\s+/g, ' ');
 }
 
-export function descendantPredicate(selector: string) {
+function descendantPredicate(selector: string) {
   const path = /^\.?\/\/(\*|[a-zA-Z_][\w.-]*)\[/.exec(selector);
   if (!path) {
     return;
@@ -80,34 +80,66 @@ export function descendantPredicate(selector: string) {
   // Consume complete quoted strings before looking for an "and" separator.
   const input =
     /(?:(contains|starts-with|ends-with|matches)\()?(?:(normalize-space|lower-case|upper-case)\(@([a-z][a-z-]*)\)|@([a-z][a-z-]*))/y;
-  const literal = /[ \t]*([=,])[ \t]*(?:"([^"\r]*)"|'([^'\r]*)')(\))?(\]$|[ \t]+and[ \t]+)/y;
-  input.lastIndex = path[0].length;
+  const literal = /[ \t]*([=,])[ \t]*(?:"([^"\r]*)"|'([^'\r]*)')/y;
+  const separator = /\]$|[ \t]+and[ \t]+/y;
+  let offset = path[0].length;
   // Bound the per-node work even for long chains of comparisons.
   while (conditions.length < 8) {
+    const negate = selector.startsWith('not(', offset);
+    input.lastIndex = offset + (negate ? 4 : 0);
     const match = input.exec(selector);
-    literal.lastIndex = input.lastIndex;
-    const value = match && literal.exec(selector);
-    if (!match || !value) {
+    if (!match) {
       return;
     }
     const [, fn, transform, transformed, raw] = match;
-    const [, operator, double, single, close, separator] = value;
-    input.lastIndex = literal.lastIndex;
-    if ((fn ? ',' : '=') !== operator || !!fn !== !!close) {
+    const attribute = transformed ?? raw;
+    literal.lastIndex = input.lastIndex;
+    const value = literal.exec(selector);
+    const expectedOperator = fn ? ',' : '=';
+    if ((value && value[1] !== expectedOperator) || (!value && (!raw || fn))) {
       return;
     }
-    const attribute = transformed ?? raw;
-    const pattern = double ?? single;
-    const test = comparison(fn, pattern);
+    offset = value ? literal.lastIndex : input.lastIndex;
+    const close = (fn ? ')' : '') + (negate ? ')' : '');
+    if (!selector.startsWith(close, offset)) {
+      return;
+    }
+    separator.lastIndex = offset + close.length;
+    const join = separator.exec(selector);
+    if (!join) {
+      return;
+    }
+    const last = join[0] === ']';
+    const pattern = value && (value[2] ?? value[3]);
+    // An existing attribute, including an empty one, is a non-empty node sequence.
+    const test: Test | undefined = pattern === null ? (v) => v !== null : comparison(fn, pattern);
     if (!test) {
-      if (!transform && !conditions.length && separator === ']') {
+      if (pattern !== null && !negate && !transform && !conditions.length && last) {
         return {tag, attribute, pattern};
       }
       return;
     }
-    conditions.push({attribute, test: transform ? (value) => test(transformValue(transform, value ?? '')) : test});
-    if (separator === ']') {
+    conditions.push({
+      attribute,
+      test: (v) => test(transform ? transformValue(transform, v ?? '') : v) !== negate,
+    });
+    if (last) {
       return {tag, conditions};
     }
+    offset = separator.lastIndex;
   }
+}
+
+export function planXPath(selector: string, scoped: boolean) {
+  const indexed = !scoped && /^\(\/\/([a-zA-Z_][\w.-]*)\)\[([1-9]\d{0,8})\]$/.exec(selector);
+  // Only an outer position applies to the entire result sequence.
+  const position = !scoped && selector.startsWith('(') && /\)\[([1-9]\d{0,8}|last\(\))\]$/.exec(selector);
+  const path = position ? selector.slice(1, position.index) : selector;
+  const predicate = !scoped || path.startsWith('.//') ? descendantPredicate(path) : undefined;
+
+  return {
+    indexed: indexed && indexed[1] !== 'hierarchy' ? indexed : undefined,
+    position,
+    predicate: position && !predicate?.conditions ? undefined : predicate,
+  };
 }

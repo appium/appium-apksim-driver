@@ -22,6 +22,11 @@ process.once('disconnect', stop);
 watchdog.once('error', stop);
 watchdog.once('exit', stop);
 
+// Start loading the DOM engine while the driver fetches the first snapshot.
+if (process.argv[2] === 'dom') {
+  void import('./xpath-evaluator.js').catch(stop);
+}
+
 // Keep only the last filter. Adjacent snapshots often differ in a single
 // row. Reuse a match only for an identical input at the same position.
 let previous: {pattern: string; matches: Matcher; values: string[]; hits: boolean[]} | undefined;
