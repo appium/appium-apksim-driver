@@ -242,20 +242,19 @@ class SessionDriver extends DeviceDriver {
       appWaitDuration = DEFAULT_APP_WAIT_MS,
     } = this.opts;
     let lastWindow = '';
+    const packages = appWaitPackage ? appWaitPackage.split(',').map((name) => name.trim()) : undefined;
     const patterns = appWaitActivity?.split(',').map((name) => name.trim());
     const match = await poll(
       async () => {
         const {packageName, activity} = await this.windowInfo();
         lastWindow = `${packageName}/${activity}`;
+        if (packages && (!packageName || !packages.includes(packageName))) {
+          return undefined;
+        }
         const full = activity?.startsWith('.') ? packageName + activity : activity;
-        const packageReady = !appWaitPackage || packageName === appWaitPackage;
         const activityReady =
-          !patterns ||
-          (full &&
-            patterns.some((pattern) =>
-              posix.matchesGlob(full, pattern.startsWith('.') ? packageName + pattern : pattern),
-            ));
-        return packageReady && activityReady ? {packageName} : undefined;
+          !patterns || (full && patterns.some((pattern) => matchesActivity(packages ?? [packageName], full, pattern)));
+        return activityReady ? {packageName} : undefined;
       },
       appWaitDuration,
       POLL_INTERVAL_MS,
@@ -483,6 +482,18 @@ class SessionDriver extends DeviceDriver {
     }
     return this.tree();
   }
+}
+
+function matchesActivity(packages: string[], full: string, pattern: string) {
+  if (!pattern.startsWith('.') && posix.matchesGlob(full, pattern)) {
+    return true;
+  }
+  if (packages.some((pkg) => pattern.startsWith(pkg + '.'))) {
+    return false;
+  }
+  // A build suffix can make the focused package differ from the activity's namespace.
+  const relative = pattern.startsWith('.') ? pattern : `.${pattern}`;
+  return packages.some((pkg) => posix.matchesGlob(full, pkg + relative));
 }
 
 // Appium passes execute-method arguments in the order declared in the map.
