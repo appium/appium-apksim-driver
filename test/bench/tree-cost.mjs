@@ -31,6 +31,10 @@ for (const count of [20, 500, 700]) {
     ['xpath', '//android.widget.TextView[matches(@text,"^Row [3]$")]'],
     ['xpath', '(//android.widget.TextView)[4]'],
     ['xpath', '//android.widget.TextView[contains(normalize-space(@text),"Row 3") and @resource-id="row3"]'],
+    ['xpath', '//android.widget.TextView[matches(@text,"^Row (3|three)$")]'],
+    ['xpath', '//android.widget.TextView[lower-case(@text)="row 3" and @enabled="true"]'],
+    ['xpath', '(//*[@enabled="true" and starts-with(@text,"Row ")])[4]'],
+    ['xpath', '//android.widget.TextView[@resource-id="row3" and not(@enabled="false")]'],
   ]) {
     const stats = [];
     for (const mode of ['repeat', 'dom', 'fresh', 'changed', 'cold']) {

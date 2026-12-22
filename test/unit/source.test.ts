@@ -438,7 +438,7 @@ test('Snapshot projection errors retain their original type', async () => {
     },
   });
   await assert.rejects(
-    () => locate(tree, 'xpath', '//*[contains(normalize-space(@text),"to")]'),
+    () => locate(tree, 'xpath', '//*[contains(string(@text),"to")]'),
     (err) => err === failure,
   );
 });
@@ -591,11 +591,11 @@ test('regex reuse checks the pattern and each value across fresh snapshots', asy
     const found = await locate(tree, 'xpath', query, undefined, evaluator);
     return found.map((item) => item.id);
   }
-  assert.deepEqual(await search(['a', 'b', 'a'], '^[a]$'), ['id0', 'id2']);
-  assert.deepEqual(await search(['a', 'a', 'b'], '^[a]$'), ['id0', 'id1']);
-  assert.deepEqual(await search(['b'], '^[a]$'), []);
-  assert.deepEqual(await search(['b', 'a', 'a'], '^[a]$'), ['id1', 'id2']);
-  assert.deepEqual(await search(['b', 'a', 'a'], '^[b]$'), ['id0']);
+  assert.deepEqual(await search(['a', 'b', 'a'], '^(a)$'), ['id0', 'id2']);
+  assert.deepEqual(await search(['a', 'a', 'b'], '^(a)$'), ['id0', 'id1']);
+  assert.deepEqual(await search(['b'], '^(a)$'), []);
+  assert.deepEqual(await search(['b', 'a', 'a'], '^(a)$'), ['id1', 'id2']);
+  assert.deepEqual(await search(['b', 'a', 'a'], '^(b)$'), ['id0']);
   assert.deepEqual(await search([], '['), []);
 });
 
@@ -618,4 +618,63 @@ test('DOM updates preserve positions and rebuild after structural or attribute c
   assert.deepEqual(await lookup([a]), ['a']);
   assert.deepEqual(await lookup([a, {...b, text: 'yes'}]), ['a', 'b']);
   assert.deepEqual(await lookup([{class: 'Panel', children: [a]}]), ['a']);
+});
+
+test('bounded descendant predicates agree with serialized XPath on fresh snapshots', async () => {
+  const evaluator = new XPathEvaluator();
+  evaluator.close();
+  const {driver, row} = fixture();
+  const queries = [
+    '//android.widget.TextView[contains(normalize-space(@text), "Row 3") and @resource-id = "entry"]',
+    '//*[normalize-space(@missing)="" and starts-with(@text, "Row") and ends-with(@text,"x")]',
+    '//*[@missing="" and @resource-id="entry"]',
+    '//*[matches(@text,"^Row [0-9]+$")]',
+    '//*[matches(@text,"^Row [0-9]*x$")]',
+    '//*[matches(@text,"^Row [3]$")]',
+    '//*[matches(@text,"^[A-Z]ow 3$") and @enabled="true"]',
+    '//*[matches(normalize-space(@text),"^Row [0-9]+$") and @resource-id="entry"]',
+    '//*[contains(@text,"a and b") and @resource-id="entry"]',
+    '//*[lower-case(@text)="outside" and upper-case(@resource-id)="OUTSIDE"]',
+    '(//*[@displayed="true" and starts-with(@text,"Row")])[1]',
+    '(//*[@displayed="true"])[last()]',
+    '(//*[contains(@text,"")])[2]',
+    '(//*[contains(@text,"")])[1]',
+  ];
+  for (const text of ['Row 3', 'Row 30', 'Row 33x', 'Row x', 'Row 3\n', '\tRow\u00a0 3 ', 'Row \u0663', 'a and b']) {
+    row.text = text;
+    const tree = await driver.tree();
+    const doc = new DOMParser().parseFromString(await driver.getPageSource(), 'application/xml');
+    for (const query of queries) {
+      const expected = (fontoxpath.evaluateXPathToNodes(query, doc as unknown as Node) as Element[])
+        .filter((node) => node.parentNode?.nodeType !== 9)
+        .map((node) => node.getAttribute('resource-id') ?? '');
+      const found = await locate(tree, 'xpath', query, undefined, evaluator);
+      assert.deepEqual(
+        found.map((item) => item.id),
+        expected,
+        JSON.stringify({text, query}),
+      );
+    }
+  }
+});
+
+test('compound predicates respect scope and delegate unsupported syntax intact', async () => {
+  const evaluator = new XPathEvaluator();
+  evaluator.close();
+  const tree = await fixture().driver.tree();
+  const list = (await locate(tree, 'id', 'items'))[0];
+  const query = './/*[contains(normalize-space(@text),"side") and @enabled="true"]';
+  assert.deepEqual(await locate(tree, 'xpath', query, list, evaluator), []);
+  assert.equal((await locate(tree, 'xpath', query, undefined, evaluator)).length, 1);
+  for (const selector of [
+    '//*[matches(@text,"^[z-a]$")]',
+    '//*[matches(@text,"^A.*") and @enabled="true"]',
+    '//*[contains(@text,"hi") or @enabled="false"]',
+    '//*[contains(@text="x")]',
+    '//*[@text,"x"]',
+    '//*[@text="x" and @enabled="true"][1]',
+    '//*[normalize-space(@text)="x" and @enabled="true" and not(@checked)]',
+  ]) {
+    await assert.rejects(locate(tree, 'xpath', selector, undefined, evaluator), /closed/);
+  }
 });
