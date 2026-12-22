@@ -33,7 +33,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/build-xpath.mjs",
     "pretest": "node scripts/check-version.mjs",
     "test": "npm run build && node --test build/test/unit/*.test.js build/test/integration/*.test.js",
     "test:unit": "npm run build && node --test build/test/unit/*.test.js",
@@ -63,7 +63,8 @@
     "@types/node": "^26.6.12",
     "@types/pngjs": "^6.0.5",
     "appium": "^4.0.0",
-    "pngjs": "^7.0.0"
+    "pngjs": "^7.0.0",
+    "rolldown": "^1.5.1"
   },
   "peerDependencies": {
     "appium": "^4.0.0"

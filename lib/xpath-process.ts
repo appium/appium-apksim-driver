@@ -1,17 +1,13 @@
 /** Run queries in a disposable process. Its watchdog remains responsive even
  * if evaluation blocks the event loop and Appium disconnects.
  */
-import {createRequire} from 'node:module';
 import {Worker} from 'node:worker_threads';
+
+import {compile} from 'xspattern';
 
 import type {XPathRequest} from './xpath.js';
 
-// xspattern 3.1 does not expose its declarations through package exports.
-// Load the same CommonJS entry point as FontoXPath.
-type Matcher = (value: string) => boolean;
-const {compile}: {compile(pattern: string, options: {language: 'xpath'}): Matcher} = createRequire(import.meta.url)(
-  'xspattern',
-);
+type Matcher = ReturnType<typeof compile>;
 
 function stop() {
   process.kill(process.pid, 'SIGKILL');

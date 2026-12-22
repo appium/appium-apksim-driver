@@ -77,16 +77,21 @@ function descendantPredicate(selector: string) {
   }
   const tag = path[1];
   const conditions: Condition[] = [];
-  // Consume complete quoted strings before looking for an "and" separator.
+  // Read complete quoted strings before recognizing boolean operators.
   const input =
     /(?:(contains|starts-with|ends-with|matches)\()?(?:(normalize-space|lower-case|upper-case)\(@([a-z][a-z-]*)\)|@([a-z][a-z-]*))/y;
   const literal = /[ \t]*([=,])[ \t]*(?:"([^"\r]*)"|'([^'\r]*)')/y;
-  const separator = /\]$|[ \t]+and[ \t]+/y;
+  const separator = /\]$|[ \t]+(and|or)[ \t]+/y;
+  let inNot = false;
   let offset = path[0].length;
   // Bound the per-node work even for long chains of comparisons.
   while (conditions.length < 8) {
-    const negate = selector.startsWith('not(', offset);
-    input.lastIndex = offset + (negate ? 4 : 0);
+    if (!inNot && selector.startsWith('not(', offset)) {
+      inNot = true;
+      offset += 4;
+    }
+    const negate = inNot;
+    input.lastIndex = offset;
     const match = input.exec(selector);
     if (!match) {
       return;
@@ -100,13 +105,18 @@ function descendantPredicate(selector: string) {
       return;
     }
     offset = value ? literal.lastIndex : input.lastIndex;
-    const close = (fn ? ')' : '') + (negate ? ')' : '');
-    if (!selector.startsWith(close, offset)) {
+    if (fn && selector[offset++] !== ')') {
       return;
     }
-    separator.lastIndex = offset + close.length;
+    if (inNot && selector[offset] === ')') {
+      inNot = false;
+      offset++;
+    }
+    // not(A or B) is equivalent to not(A) and not(B). Keep one flat
+    // conjunction and delegate other groupings to the isolated evaluator.
+    separator.lastIndex = offset;
     const join = separator.exec(selector);
-    if (!join) {
+    if (!join || (inNot ? join[1] !== 'or' : join[1] === 'or')) {
       return;
     }
     const last = join[0] === ']';

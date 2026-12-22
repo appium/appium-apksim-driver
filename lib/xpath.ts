@@ -74,7 +74,7 @@ function startEvaluator(loadDOM: boolean) {
       delete env[key];
     }
   }
-  return fork(new URL('./xpath-process.js', import.meta.url), loadDOM ? ['dom'] : [], {
+  return fork(new URL('./xpath-runtime.cjs', import.meta.url), loadDOM ? ['dom'] : [], {
     execArgv: ['--max-old-space-size=256'],
     env,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],

@@ -636,6 +636,11 @@ test('bounded descendant predicates agree with serialized XPath on fresh snapsho
     '//*[contains(@text,"a and b") and @resource-id="entry"]',
     '//*[lower-case(@text)="outside" and upper-case(@resource-id)="OUTSIDE"]',
     '//*[@resource-id="entry" and not(@enabled="false")]',
+    '//*[@resource-id="entry" and not(@enabled="false" or @text="")]',
+    '//*[not(@content-desc or @text="Outside") and @resource-id="entry"]',
+    '//*[not(@missing="" or contains(@text,"a or b") or @content-desc)]',
+    '//*[not(@text="Outside" or @text="Row 3") and not(@enabled="false" or @missing)]',
+    '//*[not(starts-with(@text,"Row") or ends-with(@text,"x"))]',
     '//*[not(@content-desc) and @text]',
     '//*[not(@missing="") and not(contains(normalize-space(@text),"Row"))]',
     '//*[not(@text) and @class="hierarchy"]',
@@ -669,6 +674,8 @@ test('compound predicates respect scope and delegate unsupported syntax intact',
   evaluator.close();
   const tree = await fixture().driver.tree();
   const list = (await locate(tree, 'id', 'items'))[0];
+  const scoped = './/*[@resource-id="entry" and not(@enabled="false" or @text="")]';
+  assert.equal((await locate(tree, 'xpath', scoped, list, evaluator)).length, 1);
   const query = './/*[contains(normalize-space(@text),"side") and @enabled="true"]';
   assert.deepEqual(await locate(tree, 'xpath', query, list, evaluator), []);
   assert.equal((await locate(tree, 'xpath', query, undefined, evaluator)).length, 1);
@@ -683,6 +690,11 @@ test('compound predicates respect scope and delegate unsupported syntax intact',
     '//*[not(matches(@text,"^A.*"))]',
     '//*[not(@text="x" and @enabled="true")]',
     '//*[not(@text) or @enabled]',
+    '//*[not(@text or @enabled]',
+    '//*[not(@text or @enabled and @checked)]',
+    '//*[not(@text or not(@enabled))]',
+    '//*[not(@text or @enabled) or @checked]',
+    '//*[not(@a or @b or @c or @d or @e or @f or @g or @h or @i)]',
     '//*[@text="x" and @enabled="true"][1]',
     '//*[normalize-space(@text)="x" and @enabled="true" and not(not(@checked))]',
   ]) {
@@ -698,7 +710,7 @@ test('starting XPath during a dump preserves transport errors and allows a later
   driver.tree = async () => {
     throw failure;
   };
-  const query = '//android.widget.TextView[not(@text="missing" or @resource-id="entry")]';
+  const query = '//android.widget.TextView[not(@text="missing" or string(@resource-id)="entry")]';
   await assert.rejects(driver.findElOrEls('xpath', query, true), (err) => err === failure);
   driver.tree = tree;
   assert.equal((await driver.findElOrEls('xpath', query, true)).length, 1);
