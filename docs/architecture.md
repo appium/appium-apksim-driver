@@ -16,7 +16,8 @@ flowchart TD
     CLI -->|Launch| Sim[ApkSim app process]
     Driver <-->|Native commands and replies| Socket[control.sock]
     Socket <--> Sim
-    Driver <-->|Snapshots and locators| Tree[Node.js view tree and XPath]
+    Driver <-->|Snapshots and locators| Tree[Node.js view tree]
+    Tree <-->|General XPath| XPath[Session child process]
     Driver <-->|Optional authenticated socket| Helper[WebView helper]
     Helper -->|JavaScript| Web[Android WebView]
 ```
@@ -40,6 +41,7 @@ commands use the element mixin to resolve bounds before cropping.
 | [launch.ts](../lib/launch.ts) | Instance reservations, clean sessions, installation, startup readiness and process cleanup | Calls `@appium/apksim` for CLI operations. Returns a process handle to the driver. |
 | [socket.ts](../lib/socket.ts) | Native socket paths, request framing, deadlines and reply validation | Returns bytes to the caller, which decodes the command-specific payload. |
 | [source.ts](../lib/source.ts) | Snapshot traversal, clipping, native attributes, XML, locator matching and XPath caching | Returns matching tree items. The element registry assigns IDs and checks for stale references. |
+| [xpath.ts](../lib/xpath.ts) | Per-session child process, request queue and timeout | [The evaluator](../lib/xpath-evaluator.ts) builds the DOM and returns matching view indices. |
 | [elements.ts](../lib/elements.ts) | Stable IDs and stale reference detection | Resolves references against the current snapshot. |
 | [gestures.ts](../lib/gestures.ts) | W3C action sequences and pinch gestures | Resolves origins with the registry and dispatches through the device. |
 | [actions.ts](../lib/actions.ts) | Touch and key validation, pinch geometry and relative coordinates | Returns validated steps to the gesture executor. |
@@ -164,12 +166,12 @@ sequenceDiagram
 Each lookup reads the socket even when the last result was cached.
 [View change detection](#view-change-detection) explains why. A
 byte-identical snapshot can reuse the parsed tree, XML and XPath document.
-ID and class lookups scan the tree directly. So do document-wide XPath
-queries with a single exact attribute match, such as
-`//android.widget.TextView[@text="Ready"]`. General XPath expressions use
-`fontoxpath`. Only the last eligible document-wide query can reuse its result.
-Scoped queries always run again. The tree keeps one isolated DOM for the
-most recent parent so a query cannot reach siblings outside that subtree.
+ID, class, named descendant paths and simple attribute comparisons scan
+the tree directly. Native sessions start a child process asynchronously for
+general XPath. It keeps the last DOM and runs FontoXPath with an independent
+watchdog. A scoped query sends only the selected subtree and runs again
+even when the child can reuse its DOM. Only the last eligible document-wide
+query can reuse its result. See [first and repeated XPath lookup times](comparisons.md#first-xpath-lookup-on-windows).
 
 Each screenshot request captures a new PNG. Full-screen requests return
 the original bytes as Base64. For an element at the origin, the driver

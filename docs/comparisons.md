@@ -7,16 +7,66 @@ on latency, model input size and session coexistence.
 
 The [shared Ruby test](testing.md#run-the-same-ruby-test-on-both-drivers)
 checks compatibility with the official UiAutomator2 driver on Android Emulator.
-The benchmark below runs both backends **on ApkSim**. A local adapter talks
+The File Manager comparison runs both backends **on ApkSim**. A local adapter talks
 directly to UiAutomator2 Server 9.11.1 with `waitForIdleTimeout=0`.
 Timings exclude ADB forwarding and session startup.
 
 For [recording overhead](architecture.md#recording-cost) or [parallel sessions](workloads.md#parallel-sessions), see the separate runs with the official driver on an emulator.
 
-The local benchmarks on this page used Ubuntu 24.04 x64 under WSL 2.
+Unless otherwise stated, the historical runs used Ubuntu 24.04 x64 under WSL 2.
 When checking for regressions, match the host, display profile and idle
 timeout. Keep results from the Android Emulator and the on-simulator
 adapter separate.
+
+## Native command latency
+
+Native sessions start an XPath child process in the background. A tag name
+or a simple attribute comparison can use the view tree immediately. General
+expressions such as `matches()` can wait for the child on their first use.
+The driver still reads the current view dump on every lookup.
+
+### Warm HTTP requests on Linux
+
+The [paired CI run for #60](https://github.com/appium/appium-apksim-driver/actions/runs/51013825141)
+compared `741cbe1` with the build merged as `a99d3f2`. Each build handled
+100 warm HTTP requests per command on the same Compose screen on Linux x64.
+Four rounds alternated build order. All times are in milliseconds. See
+[how to run paired benchmarks](../test/bench/README.md#compare-two-builds).
+
+| Command | Previous p50 | Merged p50 | Previous p95 | Merged p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Page source | 1.31 | 1.38 | 1.66 | 2.10 |
+| ID | 1.49 | 1.46 | 1.93 | 1.90 |
+| Accessibility ID | 1.54 | 1.51 | 2.23 | 2.05 |
+| XPath by ID | 1.49 | 1.51 | 1.86 | 1.88 |
+| Compound XPath | 1.50 | 1.48 | 1.86 | 2.09 |
+| Element text | 1.28 | 1.30 | 1.58 | 1.60 |
+
+Both [CI XPath selectors](../test/bench/lookup.mjs) use literal attribute
+comparisons. The compound query checks the editor's ID and enabled state.
+Both use the direct path in the merged build. The 0.02 ms median differences
+in either direction are too small to establish a speed change from one run.
+
+### First XPath lookup on Windows
+
+A separate Windows run used Node.js 24.24.0 and `a99d3f2`. Each cell shows
+median `findElOrEls` time in milliseconds across 15 fresh sessions after one
+warm-up session. A simulated dump returned a `Panel` with 700 enabled `Text`
+children labelled `Row 0` through `Row 699`, with IDs `row0` through `row699`.
+Each query matched one element. Times exclude HTTP, simulator I/O, session
+creation and the indicated delay.
+
+| XPath | First call immediately | First call after 250 ms | Repeat after that call |
+| --- | ---: | ---: | ---: |
+| `//Panel` | 0.68 | 1.13 | 0.01 |
+| `//Text[matches(@text,"^Row (3\|three)$")]` | 216.86 | 49.28 | 0.02 |
+| `//Text[@resource-id="row3" and not(@enabled="false" or string(@text)="")]` | 180.64 | 38.42 | 0.02 |
+
+The 250 ms delay starts after session creation and gives the child time
+to initialize. A fixed wait increases total elapsed time. The repeat used the same
+selector and byte-identical dump, so it could reuse the previous result.
+A changed dump requires a new tree and, for general XPath, a transfer to the
+child. Scoped searches always run again. See [native XPath behavior](native.md#page-source-compatibility).
 
 ## Repeated File Manager lookups
 
@@ -41,6 +91,7 @@ to measure a different build.
 
 These measurements compare two builds of the ApkSim driver on the same
 running app. The baseline is `d039120`. The optimized build is `2c31ef3`.
+These runs predate XPath isolation and the switch to `sharp` for partial crops.
 The host used WSL 2, Node.js 24.15.0 and Android CLI 1.1.17205650 in
 headless mode. Compose had 18 visible views. Fossify File Manager had
 109 at 1080 × 2400 and 700 at 720 × 8000.
@@ -97,11 +148,11 @@ Building the tree and finding a tag with an exact text predicate took
 scoped `contains()` queries took 4.84 → 2.25 ms by retaining only the last
 parent's isolated DOM. The expression still runs on every scoped lookup.
 
-General XPath expressions still use FontoXPath. In 120 fresh-DOM trials
+Both builds used FontoXPath in the driver process. In 120 fresh-DOM trials
 per expression on the tall dump, median times changed by at most 1.6%
 for compound conditions, `contains()`, `matches()` and positional queries.
 Run `node test/bench/tree-cost.mjs` after building to compare fresh trees,
-reused DOMs and repeated lookups on synthetic trees.
+reused inputs and repeated lookups on synthetic trees.
 
 ## Page Source compatibility check
 
