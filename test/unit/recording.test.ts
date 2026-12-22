@@ -105,3 +105,106 @@ test('a failed encoder does not block managed app termination or activation', as
   await driver.activateApp('demo');
   assert.equal(running, true);
 });
+
+for (const fail of [false, true]) {
+  test('session deletion drains recording startup, failure=' + fail, async (t) => {
+    const driver = new ApkSimDriver();
+    const events: string[] = [];
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    t.mock.method(ScreenRecorder.prototype, 'start', async () => {
+      started.resolve();
+      await resume.promise;
+      events.push('settled');
+      if (fail) {
+        throw new Error('encoder failed');
+      }
+      return '';
+    });
+    t.mock.method(ScreenRecorder.prototype, 'discard', async () => {
+      events.push('discard');
+    });
+    const recording = driver.mobileStartRecordingScreen();
+    await started.promise;
+    const deletion = driver.deleteSession();
+    await assert.rejects(driver.mobileStartRecordingScreen(), /closing/);
+    resume.resolve();
+    if (fail) {
+      await assert.rejects(recording, /encoder failed/);
+    } else {
+      await recording;
+    }
+    await deletion;
+    assert.deepEqual(events, ['settled', 'discard']);
+  });
+}
+
+test('delete cancels queued starts and releases resources only once', async (t) => {
+  const driver = new ApkSimDriver();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const start = t.mock.method(ScreenRecorder.prototype, 'start', async () => {
+    entered.resolve();
+    await release.promise;
+    return '';
+  });
+  const discard = t.mock.method(ScreenRecorder.prototype, 'discard', async () => {});
+  const first = driver.mobileStartRecordingScreen();
+  await entered.promise;
+  const queued = assert.rejects(driver.mobileStartRecordingScreen(), /closing/);
+  const deletions = [driver.deleteSession(), driver.deleteSession()];
+  release.resolve();
+  await Promise.all([first, queued, ...deletions]);
+  assert.equal(start.mock.callCount(), 1);
+  assert.equal(discard.mock.callCount(), 1);
+});
+
+test('a failed recording change does not block a queued change', async (t) => {
+  const driver = new ApkSimDriver();
+  const events: string[] = [];
+  t.mock.method(ScreenRecorder.prototype, 'start', async () => {
+    events.push('start');
+    await Promise.resolve();
+    events.push('failed');
+    throw new Error('unavailable');
+  });
+  t.mock.method(ScreenRecorder.prototype, 'stop', async () => {
+    events.push('stop');
+    return '';
+  });
+  await Promise.all([
+    assert.rejects(driver.mobileStartRecordingScreen(), /unavailable/),
+    driver.mobileStopRecordingScreen(),
+  ]);
+  assert.deepEqual(events, ['start', 'failed', 'stop']);
+});
+
+test('queued recordings validate the process after termination and activation', async (t) => {
+  const driver = new ApkSimDriver();
+  let pid: number | undefined = 42;
+  driver.process = {
+    path: '',
+    display: undefined,
+    get pid() {
+      return pid;
+    },
+    isInstalled: async () => true,
+    restart: async () => {
+      pid = 43;
+    },
+    terminate: async () => {
+      pid = undefined;
+    },
+    stop: async () => {},
+  };
+  driver.queryAppState = async () => (pid ? 4 : 1);
+  const start = t.mock.method(ScreenRecorder.prototype, 'start', async () => 'started');
+  await Promise.all([
+    driver.terminateApp('demo'),
+    assert.rejects(driver.mobileStartRecordingScreen(), /Activate the managed app/),
+  ]);
+  assert.equal(start.mock.callCount(), 0);
+  const [, recording] = await Promise.all([driver.activateApp('demo'), driver.mobileStartRecordingScreen()]);
+  assert.equal(recording, 'started');
+  assert.equal(start.mock.callCount(), 1);
+});
