@@ -168,11 +168,14 @@ cache holds 1,000 references or the latest batch, whichever is larger.
 
 Each native element search requests a fresh view dump. Byte-identical
 replies reuse the parsed tree and any generated XML or XPath document.
-The driver can reuse one previous document-wide XPath result for stable
-expressions. Scoped searches and time-dependent queries are evaluated
-again. Native ID and class lookups do not require a DOM. Exact attribute XPath can also skip the DOM. Other native
-expressions use `fontoxpath`, including `matches()` with two arguments and
-`ends-with()`. Class names and supported functions can differ from UiAutomator2.
+The isolated evaluator keeps one document-wide result for stable expressions.
+It can reuse the result when the XML structure is unchanged and no previously
+read attribute has changed. Scoped and time-dependent expressions are evaluated
+again. For single-attribute regular expressions, it caches matches by value
+for the last filter so moving a row does not require matching its text again.
+
+Native ID and class lookups do not require a DOM. General XPath expressions
+use `fontoxpath`. Class names and supported functions can differ from UiAutomator2.
 Native XPath rejects integer ranges (the `to` operator) and selectors longer
 than 16,384 UTF-16 code units. It also rejects FontoXPath extension functions
 and `function-lookup` to prevent dynamic evaluation of unchecked selectors.

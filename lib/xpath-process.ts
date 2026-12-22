@@ -23,29 +23,30 @@ if (process.argv[2] === 'dom') {
   void import('./xpath-evaluator.js').catch(stop);
 }
 
-// Keep only the last filter. Adjacent snapshots often differ in a single
-// row. Reuse a match only for an identical input at the same position.
-let previous: {pattern: string; matches: Matcher; values: string[]; hits: boolean[]} | undefined;
+// Retain only values from the last request for the current pattern. Values
+// can move between rows while scrolling, or occur more than once in a dump.
+let previous: {pattern: string; matches: Matcher; hits: Map<string, boolean>} | undefined;
 function filterValues({values, pattern}: NonNullable<XPathRequest['filter']>) {
   if (previous?.pattern !== pattern) {
     try {
-      previous = {pattern, matches: compile(pattern, {language: 'xpath'}), values: [], hits: []};
+      previous = {pattern, matches: compile(pattern, {language: 'xpath'}), hits: new Map()};
     } catch (err) {
       throw new Error('FORX0002: ' + String(err), {cause: err});
     }
   }
-  const hits: boolean[] = [];
+  const hits = new Map<string, boolean>();
   const indices: number[] = [];
   for (let i = 0; i < values.length; i++) {
-    hits[i] = previous.values[i] === values[i] ? previous.hits[i] : previous.matches(values[i]);
-    if (hits[i]) {
+    const value = values[i];
+    const match = hits.get(value) ?? previous.hits.get(value) ?? previous.matches(value);
+    hits.set(value, match);
+    if (match) {
       if (indices.length === 100_000) {
         throw new Error('XPath returned too many results');
       }
       indices.push(i);
     }
   }
-  previous.values = values;
   previous.hits = hits;
   return indices;
 }

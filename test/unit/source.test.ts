@@ -726,3 +726,53 @@ test('a prepared evaluator cannot start a query after session close', async () =
     /closed/,
   );
 });
+
+test('isolated XPath keeps wildcard order, identity and owner after named reads and changes', async (t) => {
+  const evaluator = new XPathEvaluator();
+  t.after(() => evaluator.close());
+  async function search(selector: string, text: string, id = 'a') {
+    const root = {tag: 'Text', attrs: {index: '0', text, 'resource-id': id}, index: 0, children: []};
+    return (await evaluator.run({root, selector, scoped: false})).indices;
+  }
+  const named = '//Text[@resource-id="a" and string(@text)="one"]';
+  assert.deepEqual(await search(named, 'one'), [0]);
+  assert.deepEqual(await search(named, 'two'), []);
+  assert.deepEqual(await search('//Text[name(@*[1])="index" and @*[2] is @text]', 'two'), [0]);
+  assert.deepEqual(await search('//Text/@text/parent::Text', 'two'), [0]);
+  const wildcard = '//Text[@*="three"]';
+  assert.deepEqual(await search(wildcard, 'two'), []);
+  assert.deepEqual(await search(wildcard, 'three'), [0]);
+  assert.deepEqual(await search(wildcard, 'four'), []);
+  assert.deepEqual(await search(wildcard, 'four', 'three'), [0]);
+});
+
+test('an unread attribute change remains available to a later isolated query', async (t) => {
+  const evaluator = new XPathEvaluator();
+  t.after(() => evaluator.close());
+  async function search(selector: string, text: string, id = 'a') {
+    const tree = snapshot({windows: [{root: {class: 'Text', text, id}}]});
+    return (await locate(tree, 'xpath', selector, undefined, evaluator)).map((item) => item.view.text);
+  }
+  const byId = '//Text[string(@resource-id)="a"]';
+  assert.deepEqual(await search(byId, 'one'), ['one']);
+  assert.deepEqual(await search(byId, 'two'), ['two']);
+  assert.deepEqual(await search('//Text[string(@text)="two"]', 'two'), ['two']);
+  assert.deepEqual(await search(byId, 'two', 'b'), []);
+  assert.deepEqual(await search(byId, 'two'), ['two']);
+});
+
+test('isolated results follow updated matches, changing scopes and rebuilt snapshots', async (t) => {
+  const evaluator = new XPathEvaluator();
+  t.after(() => evaluator.close());
+  const query = '//Text[string(@text)="hit"]';
+  async function find(texts: string[], scoped = false) {
+    const children = texts.map((text, i) => ({class: 'Text', id: 'row' + i, text}));
+    const tree = snapshot({windows: [{root: {class: 'Panel', children}}]});
+    return (await locate(tree, 'xpath', query, scoped ? tree.all[0] : undefined, evaluator)).map((node) => node.id);
+  }
+  assert.deepEqual(await find(['hit', 'miss']), ['row0']);
+  assert.deepEqual(await find(['miss', 'hit']), ['row1']);
+  assert.deepEqual(await find(['miss', 'hit'], true), ['row1']);
+  assert.deepEqual(await find(['hit', 'hit']), ['row0', 'row1']);
+  assert.deepEqual(await find(['miss']), []);
+});

@@ -4,7 +4,7 @@ import {locate, snapshot} from '../../build/lib/source.js';
 import {XPathEvaluator} from '../../build/lib/xpath.js';
 
 console.log(
-  'Children | Selector | Repeat (ms) | Reused input (ms) | New tree (ms) | Other rows changed (ms) | New evaluator (ms)',
+  'Children | Selector | Repeat (ms) | Reused input (ms) | New tree (ms) | Other rows changed (ms) | Scrolled (ms) | New evaluator (ms)',
 );
 for (const count of [20, 500, 700]) {
   const windows = [
@@ -37,14 +37,24 @@ for (const count of [20, 500, 700]) {
     ['xpath', '//android.widget.TextView[@resource-id="row3" and not(@enabled="false")]'],
     ['xpath', '//android.widget.TextView[@resource-id="row3" and not(@enabled="false" or @text="")]'],
     ['xpath', '//android.widget.TextView[@resource-id="row3" and not(@enabled="false" or string(@text)="")]'],
+    ['xpath', '//android.widget.TextView[@resource-id="row2"]/following-sibling::android.widget.TextView[1]'],
+    ['xpath', '//android.widget.TextView[@*="row3"]'],
   ]) {
     const stats = [];
-    for (const mode of ['repeat', 'dom', 'fresh', 'changed', 'cold']) {
+    for (const mode of ['repeat', 'dom', 'fresh', 'changed', 'scroll', 'cold']) {
       const samples = [];
       const cold = mode === 'cold';
       for (let i = 0; i < (cold ? 7 : 25); i++) {
         const evaluator = cold ? new XPathEvaluator() : undefined;
-        const input = mode === 'changed' ? structuredClone(windows) : windows;
+        const input = mode === 'changed' || mode === 'scroll' ? structuredClone(windows) : windows;
+        if (mode === 'scroll') {
+          // Rotate only the text values around row 3 so its expected ID stays fixed.
+          const rows = input[0].root.children.filter((child) => child.resourceId !== 'row3');
+          const text = rows.map((child) => child.text);
+          rows.forEach((row, index) => {
+            row.text = text[(index + i) % rows.length];
+          });
+        }
         if (mode === 'changed') {
           for (const [index, child] of input[0].root.children.entries()) {
             child.text = index === 3 ? 'Row 3' : 'Row ' + index + '-' + i;

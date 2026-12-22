@@ -6,6 +6,8 @@ import {rolldown} from 'rolldown';
 const bundle = await rolldown({
   input: 'build/lib/xpath-process.js',
   platform: 'node',
+  // Prefer ESM so the regex and DOM chunks share xspattern and whynot.
+  resolve: {mainFields: ['module', 'main']},
 });
 try {
   await bundle.write({
