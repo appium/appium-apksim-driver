@@ -22,7 +22,6 @@ import {
   EDITOR_FOCUS_TIMEOUT_MS,
   ELEMENT_KEY,
   EXECUTE_METHOD_MAP,
-  MAX_XPATH_LENGTH,
   NATIVE_CONTEXT,
   NATIVE_STRATEGIES,
   POLL_INTERVAL_MS,
@@ -94,12 +93,12 @@ class SessionDriver extends DeviceDriver {
   }
 
   private async releaseSession(id?: string) {
+    this.xpath.close();
     if (this.resourceChange) {
       await this.resourceChange;
     }
     await this.recorder.discard();
     this.resetAppState();
-    this.xpath.close();
     this.bridge?.close();
     this.bridge = undefined;
 
@@ -187,11 +186,7 @@ class SessionDriver extends DeviceDriver {
         async () => {
           let matches;
           if (this.context === NATIVE_CONTEXT) {
-            const pendingTree = this.tree();
-            if (strategy === 'xpath' && typeof selector === 'string' && selector.length <= MAX_XPATH_LENGTH) {
-              this.xpath.prepare(selector, !!context);
-            }
-            const tree = await pendingTree;
+            const tree = await this.tree();
             matches = await locate(
               tree,
               strategy,

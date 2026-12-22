@@ -19,7 +19,6 @@ import {
   XML_ENTITIES,
   XML_ESCAPES,
 } from './constants.js';
-import {planXPath} from './xpath-predicate.js';
 import {XPathEvaluator, type XPathNode} from './xpath.js';
 
 /** Raw simulator view fields used to build the native hierarchy. */
@@ -259,12 +258,12 @@ function xmlValue(value: unknown) {
 }
 
 // XPath sees literal XML attributes without WebDriver aliases or null strings.
-function xmlAttribute(item: Root | Item, key: string) {
+function xmlAttribute(item: Item, key: string) {
   // Skip building the full attribute map for frequent exact-match lookups.
-  if ('view' in item && key === 'text') {
+  if (key === 'text') {
     return xmlValue(visibleText(item.view));
   }
-  if ('view' in item && key === 'resource-id') {
+  if (key === 'resource-id') {
     return item.id ? xmlValue(item.id) : null;
   }
   const attrs = attributes(item);
@@ -337,6 +336,32 @@ function xpathDocument(tree: Tree, context?: Item) {
   return tree.scopedDocument;
 }
 
+// Only literal comparisons qualify. Leave escaped quotes, arbitrary expressions
+// and absolute paths within an element context to the isolated XPath engine.
+function exactMatches(tree: Tree, selector: string, context?: Item) {
+  if (context && !selector.startsWith('.//')) {
+    return;
+  }
+  const exact =
+    /^\.?\/\/(\*|[a-zA-Z_][\w.-]*)\[@([a-z][a-z-]*)=(?:"([^"\r]*)"|'([^'\r]*)')(?: and @([a-z][a-z-]*)=(?:"([^"\r]*)"|'([^'\r]*)'))?\]$/.exec(
+      selector,
+    );
+  if (!exact) {
+    return;
+  }
+  const [, tag, first, double, single, second, secondDouble, secondSingle] = exact;
+  const firstValue = double ?? single;
+  const secondValue = secondDouble ?? secondSingle;
+  const prefix = context && context.path + '.';
+  return tree.all.filter(
+    (item) =>
+      (tag === '*' || item.tag === tag) &&
+      (!prefix || item.path.startsWith(prefix)) &&
+      xmlAttribute(item, first) === firstValue &&
+      (!second || xmlAttribute(item, second) === secondValue),
+  );
+}
+
 async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvaluator, context?: Item) {
   if (selector.length > MAX_XPATH_LENGTH) {
     throw new errors.InvalidSelectorError('XPath exceeds ' + MAX_XPATH_LENGTH + ' UTF-16 code units');
@@ -344,46 +369,12 @@ async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvalu
   if (!context && tree.lastXPath?.selector === selector) {
     return tree.lastXPath.items;
   }
-  const {indexed, position, predicate} = planXPath(selector, !!context);
-  if (indexed) {
-    let remaining = Number(indexed[2]);
-    const item = tree.all.find((item) => item.tag === indexed[1] && --remaining === 0);
-    return item ? [item] : [];
-  }
-  if (predicate) {
-    const {tag, conditions} = predicate;
-    const prefix = context && context.path + '.';
-    const accepts = (item: Root | Item) => {
-      if ((tag !== '*' && tag !== item.tag) || (prefix && (!('view' in item) || !item.path.startsWith(prefix)))) {
-        return false;
-      }
-      if (conditions) {
-        for (const condition of conditions) {
-          if (!condition.test(xmlAttribute(item, condition.attribute))) {
-            return false;
-          }
-        }
-      }
-      return true;
-    };
-    const candidates = tree.all.filter(accepts);
-    let matches = candidates;
-    if (position) {
-      // The hierarchy root participates in XPath positions but has no WebDriver ID.
-      const index =
-        position[1] === 'last()' ? candidates.length - 1 : Number(position[1]) - 1 - Number(accepts(tree.root));
-      matches = candidates[index] ? [candidates[index]] : [];
-    }
-    if (!conditions && (candidates.length || (!context && (tag === '*' || tag === 'hierarchy')))) {
-      const {attribute, pattern} = predicate;
-      const values = candidates.map((item) => xmlAttribute(item, attribute) ?? '');
-      const result = await evaluator.run({selector, scoped: !!context, filter: {values, pattern}});
-      matches = result.indices.map((index) => candidates[index]);
-    }
+  const exact = exactMatches(tree, selector, context);
+  if (exact) {
     if (!context) {
-      tree.lastXPath = {selector, items: matches};
+      tree.lastXPath = {selector, items: exact};
     }
-    return matches;
+    return exact;
   }
   const {node, items} = xpathDocument(tree, context);
   const result = await evaluator.run({root: node, selector, scoped: !!context});

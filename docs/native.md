@@ -32,8 +32,8 @@ These options apply to managed sessions. For `appium:apksimWebView` and
 | --- | --- |
 | `appium:apksimWindow` | Launch with a window for higher frame rate recording (default false) |
 | `appium:appActivity` | Initial activity, such as `.DetailActivity` or its fully qualified class name |
-| `appium:appWaitActivity` | Comma-separated activity names with optional wildcards. Defaults to appActivity. |
-| `appium:appWaitPackage` | Expected focused package. Defaults to appPackage. |
+| `appium:appWaitActivity` | Comma-separated activity names with optional wildcards, such as `MainActivity`, `.MainActivity`, `com.example.MainActivity` or `com.example.*Activity`. Relative names are tried against each wait package. Defaults to appActivity. |
+| `appium:appWaitPackage` | Comma-separated list of acceptable focused packages. Defaults to appPackage. |
 | `appium:appWaitDuration` | Activity wait in milliseconds after simulator startup (default 20000) |
 | `appium:autoLaunch` | Set false to install without starting. Requires appPackage. |
 | `appium:apksimProfile` | phone, [phone-bars](compatibility.md#compose-page-source), phone-small, tablet, foldable, tv, wear, auto |
@@ -168,26 +168,21 @@ cache holds 1,000 references or the latest batch, whichever is larger.
 
 Each native element search requests a fresh view dump. Byte-identical
 replies reuse the parsed tree and any generated XML or XPath document.
-The isolated evaluator keeps one document-wide result for stable expressions.
-It can reuse the result when the XML structure is unchanged and no previously
-read attribute has changed. Scoped and time-dependent expressions are evaluated
-again. For single-attribute regular expressions, it caches matches by value
-for the last filter so moving a row does not require matching its text again.
-
-Native ID and class lookups do not require a DOM. General XPath expressions
-use `fontoxpath`. Class names and supported functions can differ from UiAutomator2.
+The driver can reuse one previous document-wide XPath result for stable
+expressions. Scoped searches and time-dependent queries are evaluated
+again. Native ID and class lookups do not require a DOM. XPath paths with one or two
+literal attribute equalities can also skip the DOM. Other native
+expressions use `fontoxpath`, including `matches()` with two arguments and
+`ends-with()`. Class names and supported functions can differ from UiAutomator2.
 Native XPath rejects integer ranges (the `to` operator) and selectors longer
 than 16,384 UTF-16 code units. It also rejects FontoXPath extension functions
 and `function-lookup` to prevent dynamic evaluation of unchecked selectors.
-The driver handles simple attribute comparisons, string predicates, bounded
-conjunctions, `not(A)`, `not(A or B)` and indexed lookups directly. It also
-recognizes anchored patterns with one ASCII range between literal strings.
-General XPath and nonliteral regular expressions run in a separate process
-with a 256 MiB V8 old-space limit and a five-second deadline per evaluation.
-The first such query starts the process in parallel with fetching the view
-dump. Evaluation waits for the snapshot and context. The process stops after
-30 seconds of inactivity or when the session ends. A timeout or process failure returns
-an invalid selector error. A subsequent query can start a fresh process.
+The first query that needs FontoXPath starts a session process with a 256 MiB
+V8 old-space limit. Both the driver and an independent watchdog in the child
+enforce a five-second evaluation timeout. A timeout or process failure returns
+an invalid selector error. The next query can start a fresh process. The child
+stops after 30 seconds of inactivity or when the session ends. Only accept
+selectors from trusted clients.
 
 See the [XPath comparison](comparisons.md).
 

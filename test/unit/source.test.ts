@@ -130,17 +130,6 @@ for (const query of [
   '//*[@displayed="true"]',
   '//*[@resource-id="items"]/*',
   '//*[contains(@text,"B")]',
-  '//*[matches(@text,"^Outside$")]',
-  "//*[matches(@text, 'Out')]",
-  '//*[matches(@text,"side$")]',
-  '//*[matches(@text,"^Out")]',
-  '//*[matches(@text,"^Out.*e$")]',
-  '//*[starts-with(@text, "Out")]',
-  '//*[ends-with(@text, "side")]',
-  '//*[matches(@content-desc,"^$") and @resource-id]',
-
-  '(//android.widget.TextView)[1]',
-  '(//android.widget.TextView)[10]',
   '//*[@*="outside"]',
   '//*[@unknown or @text="Outside"]',
   '//*[@content-desc=""]',
@@ -438,7 +427,7 @@ test('Snapshot projection errors retain their original type', async () => {
     },
   });
   await assert.rejects(
-    () => locate(tree, 'xpath', '//*[contains(string(@text),"to")]'),
+    () => locate(tree, 'xpath', '//*[contains(@text,"to")]'),
     (err) => err === failure,
   );
 });
@@ -492,7 +481,13 @@ test('XPath serializes different snapshots and reuses only the last input', asyn
     [[0], [0], [], [0]],
   );
   assert.equal(transfers, 2);
-  await assert.rejects(evaluator.run({...request, selector: '//['}), {name: 'InvalidSelectorError'});
+  const selector = 'error((), "' + 'x'.repeat(2048) + '")';
+  await assert.rejects(evaluator.run({...request, selector}), (err: Error) => {
+    assert.equal(err.name, 'InvalidSelectorError');
+    assert.match(err.message, /FOER0000/);
+    assert.ok(err.message.length <= 1024);
+    return true;
+  });
   assert.deepEqual((await evaluator.run(request)).indices, [0]);
 });
 
@@ -529,236 +524,6 @@ test('XPath literals containing and or escaped quotes retain their meaning', asy
   const tree = await driver.tree();
   assert.equal((await locate(tree, 'xpath', "//*[@text='it''s ready' and @enabled='true']")).length, 1);
   assert.equal((await locate(tree, 'xpath', `//*[@text='a and @enabled="true"']`)).length, 0);
-});
-
-test('literal matches bypass the evaluator while regex syntax stays isolated', async () => {
-  const {driver, row} = fixture();
-  row.text = 'Outside\n';
-  const tree = await driver.tree();
-  const evaluator = new XPathEvaluator();
-  evaluator.close();
-  const query = '//*[matches(@text,"^Outside$")]';
-  const matches = await locate(tree, 'xpath', query, undefined, evaluator);
-  assert.deepEqual(
-    matches.map((item) => item.id),
-    ['outside'],
-  );
-  const list = (await locate(tree, 'id', 'items'))[0];
-  assert.deepEqual(await locate(tree, 'xpath', '.' + query, list, evaluator), []);
-  for (const pattern of ['^Out.*e$', 'Out|In', '[O]ut', 'Out\\w+', '(Out)', 'Out{1}']) {
-    await assert.rejects(
-      locate(tree, 'xpath', '//*[matches(@text,"' + pattern + '")]', undefined, evaluator),
-      /closed/,
-    );
-  }
-});
-
-test('isolated regex filters preserve scope and subsequent DOM lookups', async () => {
-  const tree = await fixture().driver.tree();
-  const scope = (await locate(tree, 'id', 'items'))[0];
-  for (const parent of [undefined, scope]) {
-    const text = await locate(tree, 'xpath', './/*[matches(@text,"^A.*")]', parent);
-    assert.deepEqual(
-      text.map((x) => x.id),
-      ['entry'],
-    );
-    const ids = await locate(tree, 'xpath', './/*[matches(@resource-id,"^en.*")]', parent);
-    assert.deepEqual(ids, text);
-    assert.deepEqual(await locate(tree, 'xpath', './/*[@enabled="true" and @resource-id="entry"][1]', parent), text);
-  }
-});
-
-test('isolated filters preserve duplicates, empty attributes and invalid patterns', async () => {
-  const {driver, row} = fixture();
-  row.text = 'Outside';
-  const tree = await driver.tree();
-  const results = await locate(tree, 'xpath', '//*[matches(@text,"^Out.*")]');
-  assert.deepEqual(
-    results.map((item) => item.id),
-    ['entry', 'outside'],
-  );
-  assert.equal((await locate(tree, 'xpath', '//*[matches(@missing,"^a*$")]')).length, tree.all.length);
-  await assert.rejects(locate(tree, 'xpath', '//*[matches(@text,"[")]'), {name: 'InvalidSelectorError'});
-});
-
-test('regex reuse checks the pattern and each value across fresh snapshots', async (t) => {
-  const evaluator = new XPathEvaluator();
-  t.after(() => evaluator.close());
-  async function search(texts: string[], pattern: string) {
-    const root = {class: 'Panel', children: texts.map((text, i) => ({class: 'Text', text, id: 'id' + i}))};
-    const tree = snapshot({windows: [{root}]});
-    const query = '//Text[matches(@text,"' + pattern + '")]';
-    const found = await locate(tree, 'xpath', query, undefined, evaluator);
-    return found.map((item) => item.id);
-  }
-  assert.deepEqual(await search(['a', 'b', 'a'], '^(a)$'), ['id0', 'id2']);
-  assert.deepEqual(await search(['a', 'a', 'b'], '^(a)$'), ['id0', 'id1']);
-  assert.deepEqual(await search(['b'], '^(a)$'), []);
-  assert.deepEqual(await search(['b', 'a', 'a'], '^(a)$'), ['id1', 'id2']);
-  assert.deepEqual(await search(['b', 'a', 'a'], '^(b)$'), ['id0']);
-  assert.deepEqual(await search([], '['), []);
-});
-
-test('DOM updates preserve positions and rebuild after structural or attribute changes', async (t) => {
-  const evaluator = new XPathEvaluator();
-  t.after(() => evaluator.close());
-  const query = '//Text[normalize-space(string(@text))="yes" and not(@content-desc)]';
-  async function lookup(children: View[]) {
-    const tree = snapshot({windows: [{root: {class: 'Panel', children}}]});
-    const found = await locate(tree, 'xpath', query, undefined, evaluator);
-    return found.map((item) => item.id);
-  }
-  const a = {class: 'Text', id: 'a', text: 'yes'};
-  const b = {class: 'Text', id: 'b', text: 'no'};
-  assert.deepEqual(await lookup([a, b]), ['a']);
-  assert.deepEqual(await lookup([b, a]), ['a']);
-  assert.deepEqual(await lookup([b, {...a, desc: 'hidden'}]), []);
-  assert.deepEqual(await lookup([b, a]), ['a']);
-  assert.deepEqual(await lookup([b, {...a, class: 'Other'}]), []);
-  assert.deepEqual(await lookup([a]), ['a']);
-  assert.deepEqual(await lookup([a, {...b, text: 'yes'}]), ['a', 'b']);
-  assert.deepEqual(await lookup([{class: 'Panel', children: [a]}]), ['a']);
-});
-
-test('bounded descendant predicates agree with serialized XPath on fresh snapshots', async () => {
-  const evaluator = new XPathEvaluator();
-  evaluator.close();
-  const {driver, row} = fixture();
-  const queries = [
-    '//android.widget.TextView[contains(normalize-space(@text), "Row 3") and @resource-id = "entry"]',
-    '//*[normalize-space(@missing)="" and starts-with(@text, "Row") and ends-with(@text,"x")]',
-    '//*[@missing="" and @resource-id="entry"]',
-    '//*[matches(@text,"^Row [0-9]+$")]',
-    '//*[matches(@text,"^Row [0-9]*x$")]',
-    '//*[matches(@text,"^Row [3]$")]',
-    '//*[matches(@text,"^[A-Z]ow 3$") and @enabled="true"]',
-    '//*[matches(normalize-space(@text),"^Row [0-9]+$") and @resource-id="entry"]',
-    '//*[contains(@text,"a and b") and @resource-id="entry"]',
-    '//*[lower-case(@text)="outside" and upper-case(@resource-id)="OUTSIDE"]',
-    '//*[@resource-id="entry" and not(@enabled="false")]',
-    '//*[@resource-id="entry" and not(@enabled="false" or @text="")]',
-    '//*[not(@content-desc or @text="Outside") and @resource-id="entry"]',
-    '//*[not(@missing="" or contains(@text,"a or b") or @content-desc)]',
-    '//*[not(@text="Outside" or @text="Row 3") and not(@enabled="false" or @missing)]',
-    '//*[not(starts-with(@text,"Row") or ends-with(@text,"x"))]',
-    '//*[not(@content-desc) and @text]',
-    '//*[not(@missing="") and not(contains(normalize-space(@text),"Row"))]',
-    '//*[not(@text) and @class="hierarchy"]',
-    '//*[not(@text="") and not(@text="Outside")]',
-    '//*[not(matches(@text,"^Row [0-9]+$")) and @enabled="true"]',
-    '(//*[@displayed="true" and starts-with(@text,"Row")])[1]',
-    '(//*[@displayed="true"])[last()]',
-    '(//*[contains(@text,"")])[2]',
-    '(//*[contains(@text,"")])[1]',
-  ];
-  for (const text of ['Row 3', 'Row 30', 'Row 33x', 'Row x', 'Row 3\n', '\tRow\u00a0 3 ', 'Row \u0663', 'a and b']) {
-    row.text = text;
-    const tree = await driver.tree();
-    const doc = new DOMParser().parseFromString(await driver.getPageSource(), 'application/xml');
-    for (const query of queries) {
-      const expected = (fontoxpath.evaluateXPathToNodes(query, doc as unknown as Node) as Element[])
-        .filter((node) => node.parentNode?.nodeType !== 9)
-        .map((node) => node.getAttribute('resource-id') ?? '');
-      const found = await locate(tree, 'xpath', query, undefined, evaluator);
-      assert.deepEqual(
-        found.map((item) => item.id),
-        expected,
-        JSON.stringify({text, query}),
-      );
-    }
-  }
-});
-
-test('compound predicates respect scope and delegate unsupported syntax intact', async () => {
-  const evaluator = new XPathEvaluator();
-  evaluator.close();
-  const tree = await fixture().driver.tree();
-  const list = (await locate(tree, 'id', 'items'))[0];
-  const scoped = './/*[@resource-id="entry" and not(@enabled="false" or @text="")]';
-  assert.equal((await locate(tree, 'xpath', scoped, list, evaluator)).length, 1);
-  const query = './/*[contains(normalize-space(@text),"side") and @enabled="true"]';
-  assert.deepEqual(await locate(tree, 'xpath', query, list, evaluator), []);
-  assert.equal((await locate(tree, 'xpath', query, undefined, evaluator)).length, 1);
-  for (const selector of [
-    '//*[matches(@text,"^[z-a]$")]',
-    '//*[matches(@text,"^A.*") and @enabled="true"]',
-    '//*[contains(@text,"hi") or @enabled="false"]',
-    '//*[contains(@text="x")]',
-    '//*[@text,"x"]',
-    '//*[not(@text="x"]',
-    '//*[not(@text="x"))]',
-    '//*[not(matches(@text,"^A.*"))]',
-    '//*[not(@text="x" and @enabled="true")]',
-    '//*[not(@text) or @enabled]',
-    '//*[not(@text or @enabled]',
-    '//*[not(@text or @enabled and @checked)]',
-    '//*[not(@text or not(@enabled))]',
-    '//*[not(@text or @enabled) or @checked]',
-    '//*[not(@a or @b or @c or @d or @e or @f or @g or @h or @i)]',
-    '//*[@text="x" and @enabled="true"][1]',
-    '//*[normalize-space(@text)="x" and @enabled="true" and not(not(@checked))]',
-  ]) {
-    await assert.rejects(locate(tree, 'xpath', selector, undefined, evaluator), /closed/);
-  }
-});
-
-test('starting XPath during a dump preserves transport errors and allows a later lookup', async (t) => {
-  const {driver} = fixture();
-  t.after(() => driver.deleteSession());
-  const tree = driver.tree;
-  const failure = new Error('could not fetch snapshot');
-  driver.tree = async () => {
-    throw failure;
-  };
-  const query = '//android.widget.TextView[not(@text="missing" or string(@resource-id)="entry")]';
-  await assert.rejects(driver.findElOrEls('xpath', query, true), (err) => err === failure);
-  driver.tree = tree;
-  assert.equal((await driver.findElOrEls('xpath', query, true)).length, 1);
-});
-
-test('a prepared evaluator cannot start a query after session close', async () => {
-  const evaluator = new XPathEvaluator();
-  evaluator.prepare('//*', false);
-  evaluator.close();
-  evaluator.prepare('//*', false);
-  await assert.rejects(
-    evaluator.run({root: {tag: 'View', attrs: {}, children: []}, scoped: false, selector: '//*'}),
-    /closed/,
-  );
-});
-
-test('isolated XPath keeps wildcard order, identity and owner after named reads and changes', async (t) => {
-  const evaluator = new XPathEvaluator();
-  t.after(() => evaluator.close());
-  async function search(selector: string, text: string, id = 'a') {
-    const root = {tag: 'Text', attrs: {index: '0', text, 'resource-id': id}, index: 0, children: []};
-    return (await evaluator.run({root, selector, scoped: false})).indices;
-  }
-  const named = '//Text[@resource-id="a" and string(@text)="one"]';
-  assert.deepEqual(await search(named, 'one'), [0]);
-  assert.deepEqual(await search(named, 'two'), []);
-  assert.deepEqual(await search('//Text[name(@*[1])="index" and @*[2] is @text]', 'two'), [0]);
-  assert.deepEqual(await search('//Text/@text/parent::Text', 'two'), [0]);
-  const wildcard = '//Text[@*="three"]';
-  assert.deepEqual(await search(wildcard, 'two'), []);
-  assert.deepEqual(await search(wildcard, 'three'), [0]);
-  assert.deepEqual(await search(wildcard, 'four'), []);
-  assert.deepEqual(await search(wildcard, 'four', 'three'), [0]);
-});
-
-test('an unread attribute change remains available to a later isolated query', async (t) => {
-  const evaluator = new XPathEvaluator();
-  t.after(() => evaluator.close());
-  async function search(selector: string, text: string, id = 'a') {
-    const tree = snapshot({windows: [{root: {class: 'Text', text, id}}]});
-    return (await locate(tree, 'xpath', selector, undefined, evaluator)).map((item) => item.view.text);
-  }
-  const byId = '//Text[string(@resource-id)="a"]';
-  assert.deepEqual(await search(byId, 'one'), ['one']);
-  assert.deepEqual(await search(byId, 'two'), ['two']);
-  assert.deepEqual(await search('//Text[string(@text)="two"]', 'two'), ['two']);
-  assert.deepEqual(await search(byId, 'two', 'b'), []);
-  assert.deepEqual(await search(byId, 'two'), ['two']);
 });
 
 test('isolated results follow updated matches, changing scopes and rebuilt snapshots', async (t) => {

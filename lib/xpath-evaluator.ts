@@ -1,4 +1,5 @@
 /** Evaluate selectors in the session XPath process. */
+
 import {DOMImplementation} from '@xmldom/xmldom';
 import fontoxpath, {type IDomFacade} from 'fontoxpath';
 
@@ -19,15 +20,16 @@ const STABLE_XPATH_FUNCTIONS = new Set([
   'string',
 ]);
 
-const fields = new WeakMap<object, {values: XPathNode['attrs']; ordered?: Attr[]}>();
-
 function buildDocument(root: XPathNode) {
   const doc = new DOMImplementation().createDocument(null, root.tag, null);
   const records = new Map<object, number>();
-  const elements: ReturnType<typeof doc.createElement>[] = [];
   function append(item: XPathNode, node: ReturnType<typeof doc.createElement>) {
-    elements.push(node);
-    fields.set(node, {values: item.attrs});
+    const attrs = item.attrs;
+    for (const key in attrs) {
+      if (attrs[key] != null) {
+        node.setAttribute(key, attrs[key]);
+      }
+    }
     if (item.index !== undefined) {
       records.set(node, item.index);
     }
@@ -38,44 +40,18 @@ function buildDocument(root: XPathNode) {
     }
   }
   append(root, doc.documentElement!);
-  return {doc, records, elements};
+  return {doc, records};
 }
 
-// Most selectors inspect one or two fields per element. Create real Attr
-// nodes on demand so attribute identity and parent axes remain intact.
-function attribute(element: Element, attrs: XPathNode['attrs'], key: string) {
-  if (!Object.hasOwn(attrs, key)) {
-    return null;
-  }
-  const existing = element.getAttributeNode(key);
-  if (existing) {
-    return existing;
-  }
-  element.setAttribute(key, attrs[key]);
-  return element.getAttributeNode(key);
-}
-
+// Our hierarchy has no namespaces. Look up a named attribute directly instead
+// of copying and filtering every attribute on each visited element.
 const facade: IDomFacade = Object.create(fontoxpath.domFacade);
-facade.getAttribute = (node, key) => {
-  const data = fields.get(node);
-  return data
-    ? (attribute(node as Element, data.values, key)?.value ?? null)
-    : fontoxpath.domFacade.getAttribute(node, key);
-};
 facade.getAllAttributes = (node, bucket) => {
-  const data = fields.get(node);
-  if (!data) {
-    return fontoxpath.domFacade.getAllAttributes(node, bucket);
-  }
-  const element = node as Element;
-  if (bucket?.startsWith('name-')) {
-    const attr = attribute(element, data.values, bucket.slice(5));
+  if (bucket?.startsWith('name-') && node.nodeType === 1) {
+    const attr = (node as Element).getAttributeNode(bucket.slice(5));
     return attr ? [attr] : [];
   }
-  // Named reads can occur out of order. Wildcards must follow the snapshot.
-  const all = (data.ordered ??= Object.keys(data.values).map((key) => attribute(element, data.values, key)!));
-  // All attributes have the same type buckets. Name lookups returned above.
-  return !bucket || bucket === 'type-2' || bucket === 'type-1-or-type-2' ? all.slice() : [];
+  return fontoxpath.domFacade.getAllAttributes(node, bucket);
 };
 
 function validateXPath(selector: string) {
@@ -132,39 +108,15 @@ function canReuseXPath(selector: string, validated?: Element) {
 }
 
 let cached: ReturnType<typeof buildDocument> | undefined;
-let last: {selector: string; indices: number[]} | undefined;
-// Only syntax analysis is independent of the current document and time.
-let analyzed: {selector: string; stable: boolean} | undefined;
 
-export function evaluate({changes, root, selector, scoped}: XPathRequest) {
-  const validated = analyzed?.selector === selector ? undefined : validateXPath(selector);
+export function evaluate({root, selector, scoped}: XPathRequest) {
+  const validated = validateXPath(selector);
   if (root) {
-    last = undefined;
     cached = buildDocument(root);
   }
   if (!cached) {
     throw new Error('Missing XPath document');
   }
-  if (changes) {
-    for (const [position, key, value] of changes) {
-      const element = cached.elements[position];
-      const attrs = fields.get(element);
-      if (!attrs) {
-        throw new Error('Missing XPath attributes');
-      }
-      attrs.values[key] = value;
-      if (element.hasAttribute(key)) {
-        // Materialized attributes include every value read through the facade.
-        // A change to one of them can invalidate the last stable result.
-        last = undefined;
-        element.setAttribute(key, value);
-      }
-    }
-  }
-  if (!scoped && last?.selector === selector) {
-    return {indices: last.indices, reusable: true};
-  }
-  last = undefined;
   const {doc, records} = cached;
   const nodes = fontoxpath.evaluateXPathToNodes(selector, scoped ? doc.documentElement : doc, facade);
   if (nodes.some((n) => n.nodeType !== 1)) {
@@ -175,12 +127,5 @@ export function evaluate({changes, root, selector, scoped}: XPathRequest) {
     throw new Error('XPath returned too many results');
   }
   const indices = nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
-  if (!scoped && analyzed?.selector !== selector) {
-    analyzed = {selector, stable: canReuseXPath(selector, validated)};
-  }
-  const reusable = !scoped && analyzed?.stable === true;
-  if (reusable) {
-    last = {selector, indices};
-  }
-  return {indices, reusable};
+  return {indices, reusable: !scoped && canReuseXPath(selector, validated)};
 }
