@@ -68,6 +68,9 @@ class SessionDriver extends DeviceDriver {
     this.xpath = new XPathEvaluator();
     try {
       this.deletion = undefined;
+      if (!this.opts.apksimWebViewRunner) {
+        this.xpath.prepare();
+      }
       if (this.opts.app || this.opts.appPackage) {
         await this.startManagedSession();
       } else {

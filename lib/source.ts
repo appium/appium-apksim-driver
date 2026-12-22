@@ -336,29 +336,35 @@ function xpathDocument(tree: Tree, context?: Item) {
   return tree.scopedDocument;
 }
 
-// Only literal comparisons qualify. Leave escaped quotes, arbitrary expressions
-// and absolute paths within an element context to the isolated XPath engine.
+// Match whole literals before looking for boolean operators. Leave escaped
+// quotes, nested expressions and other syntax to the isolated engine.
+const equality = /@([a-z][a-z-]*)=("[^"\r]*"|'[^'\r]*')/.source;
+const literalPath = new RegExp(
+  String.raw`^\.?\/\/(\*|[a-zA-Z_][\w.-]*)\[${equality}(?: and (?:${equality}|not\(${equality}(?: or ${equality})?\)))?\]$`,
+);
+
 function exactMatches(tree: Tree, selector: string, context?: Item) {
   if (context && !selector.startsWith('.//')) {
     return;
   }
-  const exact =
-    /^\.?\/\/(\*|[a-zA-Z_][\w.-]*)\[@([a-z][a-z-]*)=(?:"([^"\r]*)"|'([^'\r]*)')(?: and @([a-z][a-z-]*)=(?:"([^"\r]*)"|'([^'\r]*)'))?\]$/.exec(
-      selector,
-    );
-  if (!exact) {
+  const match = literalPath.exec(selector);
+  if (!match) {
     return;
   }
-  const [, tag, first, double, single, second, secondDouble, secondSingle] = exact;
-  const firstValue = double ?? single;
-  const secondValue = secondDouble ?? secondSingle;
+  const [, tag, first, a, second, b, excluded, c, other, d] = match;
+  const firstValue = a.slice(1, -1);
+  const secondValue = b?.slice(1, -1);
+  const excludedValue = c?.slice(1, -1);
+  const otherValue = d?.slice(1, -1);
   const prefix = context && context.path + '.';
   return tree.all.filter(
     (item) =>
       (tag === '*' || item.tag === tag) &&
       (!prefix || item.path.startsWith(prefix)) &&
       xmlAttribute(item, first) === firstValue &&
-      (!second || xmlAttribute(item, second) === secondValue),
+      (!second || xmlAttribute(item, second) === secondValue) &&
+      (!excluded || xmlAttribute(item, excluded) !== excludedValue) &&
+      (!other || xmlAttribute(item, other) !== otherValue),
   );
 }
 

@@ -43,10 +43,22 @@ function startEvaluator() {
 export class XPathEvaluator {
   private child?: ChildProcess;
   private root?: XPathNode;
-  private idle?: NodeJS.Timeout;
   private tail = Promise.resolve();
   private closed = false;
   private pending?: {resolve: (reply: Reply) => void; reject: (reason: Error) => void};
+
+  // Let session setup proceed without waiting for fork or module loading.
+  prepare() {
+    setImmediate(() => {
+      if (!this.closed && !this.child) {
+        try {
+          this.child = this.start();
+        } catch {
+          // A failed warm-up must not prevent non-XPath commands. Retry on demand.
+        }
+      }
+    });
+  }
 
   run(request: Required<XPathRequest>, timeoutMs = 5000) {
     const result = this.tail.then(() => this.evaluate(request, timeoutMs));
@@ -63,7 +75,6 @@ export class XPathEvaluator {
   }
 
   private stop(reason: string) {
-    clearTimeout(this.idle);
     const child = this.child;
     this.child = undefined;
     this.root = undefined;
@@ -89,6 +100,8 @@ export class XPathEvaluator {
         this.pending?.resolve(reply);
       }
     });
+    child.unref();
+    child.channel?.unref();
     return child;
   }
 
@@ -96,7 +109,6 @@ export class XPathEvaluator {
     if (this.closed) {
       throw new errors.InvalidSelectorError('XPath evaluator closed');
     }
-    clearTimeout(this.idle);
     const child = (this.child ??= this.start());
     const timer = setTimeout(() => this.stop('XPath evaluation timed out'), timeoutMs);
     try {
@@ -113,11 +125,6 @@ export class XPathEvaluator {
     } finally {
       clearTimeout(timer);
       this.pending = undefined;
-      if (this.child === child) {
-        child.unref();
-        child.channel?.unref();
-        this.idle = setTimeout(() => this.stop('XPath evaluator idle'), 30_000).unref();
-      }
     }
   }
 }

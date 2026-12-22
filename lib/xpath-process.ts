@@ -3,6 +3,7 @@
  */
 import {Worker} from 'node:worker_threads';
 
+import {evaluate} from './xpath-evaluator.js';
 import type {XPathRequest} from './xpath.js';
 
 function stop() {
@@ -14,10 +15,10 @@ process.once('disconnect', stop);
 watchdog.once('error', stop);
 watchdog.once('exit', stop);
 
-process.on('message', async (request: XPathRequest & {timeoutMs: number}) => {
+process.on('message', (request: XPathRequest & {timeoutMs: number}) => {
   watchdog.postMessage(request.timeoutMs);
   try {
-    const reply = (await import('./xpath-evaluator.js')).evaluate(request);
+    const reply = evaluate(request);
     process.send?.(reply);
   } catch (err) {
     process.send?.({error: String((err as Error).message).slice(0, 1024)});

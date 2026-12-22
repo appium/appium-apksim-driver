@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import type {ChildProcess} from 'node:child_process';
 import {test} from 'node:test';
+import {setImmediate} from 'node:timers/promises';
 
 import {DOMParser} from '@xmldom/xmldom';
 import fontoxpath from 'fontoxpath';
@@ -7,6 +9,37 @@ import fontoxpath from 'fontoxpath';
 import {ApkSimDriver} from '../../lib/driver.js';
 import {locate, snapshot, type View} from '../../lib/source.js';
 import {XPathEvaluator} from '../../lib/xpath.js';
+
+function xpathChild(evaluator: XPathEvaluator) {
+  return (evaluator as unknown as {child?: ChildProcess}).child;
+}
+
+test('native sessions prepare one XPath child and release it on deletion', async (t) => {
+  const driver = new ApkSimDriver();
+  t.after(() => driver.deleteSession());
+  driver.command = async () => Buffer.from('pong');
+  await driver.createSession({
+    alwaysMatch: {platformName: 'Android', 'appium:apksimInstance': 'test'},
+    firstMatch: [{}],
+  });
+  await setImmediate();
+  const evaluator = (driver as unknown as {xpath: XPathEvaluator}).xpath;
+  const child = xpathChild(evaluator);
+  assert.ok(child);
+  const request = {root: {tag: 'Panel', attrs: {}, index: 0, children: []}, selector: '//Panel', scoped: false};
+  assert.deepEqual((await evaluator.run(request)).indices, [0]);
+  assert.equal(xpathChild(evaluator), child);
+  await driver.deleteSession();
+  assert.equal(child.killed, true);
+});
+
+test('closing before scheduled XPath startup skips the fork', async () => {
+  const evaluator = new XPathEvaluator();
+  evaluator.prepare();
+  evaluator.close();
+  await setImmediate();
+  assert.equal(xpathChild(evaluator), undefined);
+});
 
 test('a timed-out XPath leaves the next evaluation usable', async (t) => {
   const evaluator = new XPathEvaluator();
@@ -125,6 +158,10 @@ for (const query of [
   '//android.widget.TextView[@content-desc=""]',
   '//*[@resource-id="entry" and @enabled="true"]',
   "//android.widget.TextView[@resource-id='outside' and @text='Outside']",
+  '//*[@resource-id="entry" and not(@enabled="false")]',
+  '//*[@resource-id="entry" and not(@content-desc="" or @text="Outside")]',
+  '//*[@resource-id="outside" and not(@enabled="false" or @text="Outside")]',
+  '//*[@resource-id="entry" and not(@enabled="true" or @text="Outside")]',
   '//*[@content-desc="" and @enabled="true"]',
   '//*[@text="Outside" or @resource-id="entry"]',
   '//*[@displayed="true"]',
