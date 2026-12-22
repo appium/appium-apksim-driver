@@ -435,3 +435,20 @@ test('deletion cancels queued element screenshots before fetching another frame'
   }
   assert.equal(calls, 2);
 });
+
+test('partial screenshots preserve pixels at the bottom of RGB and RGBA frames', async () => {
+  const driver = new ApkSimDriver();
+  const image = new PNG({width: 32, height: 64});
+  for (let i = 0; i < image.data.length; i++) {
+    image.data[i] = (i * 37) % 256;
+  }
+  driver.getElementRect = async () => ({x: 17, y: 56, width: 15, height: 8});
+  for (const colorType of [2, 6] as const) {
+    const frame = PNG.sync.write(image, {colorType, filterType: 4});
+    driver.command = async () => frame;
+    const expected = new PNG({width: 15, height: 8});
+    PNG.bitblt(PNG.sync.read(frame), expected, 17, 56, 15, 8, 0, 0);
+    const result = PNG.sync.read(Buffer.from(await driver.getElementScreenshot('edge'), 'base64'));
+    assert.deepEqual(result.data, expected.data);
+  }
+});

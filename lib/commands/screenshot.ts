@@ -1,8 +1,7 @@
-import {Worker} from 'node:worker_threads';
-
 import {errors} from 'appium/driver.js';
+import sharp from 'sharp';
 
-import {CROP_PNG_OPTIONS, NATIVE_CONTEXT, PNG_END, PNG_HEADER} from '../constants.js';
+import {NATIVE_CONTEXT, PNG_END, PNG_HEADER} from '../constants.js';
 import type {DeviceDriver} from '../device.js';
 import type {elementRect} from '../elements.js';
 import type {DriverBase} from './types.js';
@@ -13,87 +12,74 @@ type Host = Pick<DeviceDriver, 'context' | 'command'> & {
 };
 
 // Acquire a slot before requesting the frame so queued calls hold neither
-// PNG buffers nor workers. Keep at most two active captures per driver.
-class CropSlot {
-  closed = false;
-  worker?: Worker;
-  timer?: NodeJS.Timeout;
-}
-
+// PNG buffers nor native decoders. Keep at most two active captures per driver.
 class CropPool {
-  readonly slots = [new CropSlot(), new CropSlot()];
-  readonly free = [...this.slots];
-  readonly waiting: Array<PromiseWithResolvers<CropSlot>> = [];
+  private available = 2;
+  private readonly waiting: Array<PromiseWithResolvers<void>> = [];
+  private closed = false;
 
-  waitForSlot() {
-    const pending = Promise.withResolvers<CropSlot>();
-    this.waiting.push(pending);
-    return pending.promise;
+  async capture(driver: Host, id: string) {
+    if (this.available) {
+      this.available--;
+    } else {
+      const pending = Promise.withResolvers<void>();
+      this.waiting.push(pending);
+      await pending.promise;
+    }
+    try {
+      this.checkOpen();
+      const rect = await driver.getElementRect(id);
+      this.checkOpen();
+      const frame = await driver.command('screenshot');
+      this.checkOpen();
+      const png = await crop(frame, rect);
+      this.checkOpen();
+      return png.toString('base64');
+    } finally {
+      const next = this.waiting.shift();
+      if (next) {
+        next.resolve();
+      } else {
+        this.available++;
+      }
+    }
   }
 
   close() {
-    for (const slot of this.slots) {
-      slot.closed = true;
-      clearTimeout(slot.timer);
-      void slot.worker?.terminate();
-    }
+    this.closed = true;
     for (const pending of this.waiting.splice(0)) {
       pending.reject(new errors.NoSuchDriverError());
     }
   }
+
+  private checkOpen() {
+    if (this.closed) {
+      throw new errors.NoSuchDriverError();
+    }
+  }
 }
+
 const pools = new WeakMap<Host, CropPool>();
 
-async function capture(driver: Host, id: string, slot: CropSlot) {
-  if (driver.context !== NATIVE_CONTEXT) {
-    throw new errors.NotImplementedError();
-  }
-  const {x: left, y: top, width, height} = await driver.getElementRect(id);
-  if (slot.closed) {
-    throw new errors.NoSuchDriverError();
-  }
-  const frame = await driver.command('screenshot');
-  if (slot.closed) {
-    throw new errors.NoSuchDriverError();
-  }
-  // Read the captured frame's IHDR dimensions. The display can resize after getElementRect.
+async function crop(frame: Buffer, {x: left, y: top, width, height}: ReturnType<typeof elementRect>) {
+  // The display can resize after getElementRect. Validate the captured frame.
   if (
-    left === 0 &&
-    top === 0 &&
-    frame.subarray(0, PNG_HEADER.length).equals(PNG_HEADER) &&
-    frame.subarray(-PNG_END.length).equals(PNG_END) &&
-    frame.readUInt32BE(16) === width &&
-    frame.readUInt32BE(20) === height
+    frame.length < 45 ||
+    !frame.subarray(0, PNG_HEADER.length).equals(PNG_HEADER) ||
+    !frame.subarray(-PNG_END.length).equals(PNG_END)
   ) {
-    return frame.toString('base64');
+    throw new errors.UnableToCaptureScreen('Incomplete PNG screenshot');
   }
-
-  clearTimeout(slot.timer);
-  const worker = (slot.worker ??= new Worker(new URL('./crop.js', import.meta.url)));
-  worker.ref();
-  try {
-    const result = await new Promise<string | null>((resolve, reject) => {
-      const exited = () => reject(new errors.UnableToCaptureScreen('Screenshot worker exited before returning a crop'));
-      worker.once('exit', exited);
-      worker.once('error', reject);
-      worker.once('message', (value: string | null) => {
-        worker.off('exit', exited);
-        worker.off('error', reject);
-        resolve(value);
-      });
-      worker.postMessage({frame, left, top, width, height, options: CROP_PNG_OPTIONS});
-    });
-    worker.unref();
-    slot.timer = setTimeout(() => {
-      slot.worker = undefined;
-      void worker.terminate();
-    }, 5000).unref();
-    return result;
-  } catch (err) {
-    slot.worker = undefined;
-    void worker.terminate();
-    throw err;
+  const w = frame.readUInt32BE(16);
+  const h = frame.readUInt32BE(20);
+  if (left === 0 && top === 0 && width === w && height === h) {
+    return frame;
   }
+  if (left < 0 || top < 0 || left + width > w || top + height > h) {
+    throw new errors.UnableToCaptureScreen('Element bounds exceed the current screenshot');
+  }
+  // libvips performs the decode, crop and encode on the native thread pool.
+  return sharp(frame, {ignoreIcc: true, failOn: 'warning'}).extract({left, top, width, height}).png().toBuffer();
 }
 
 /** Capture the full display or crop the current native element. */
@@ -110,30 +96,15 @@ export function withScreenshotCommands<T extends DriverBase<Host>>(Base: T) {
     }
 
     async getElementScreenshot(id: string) {
+      if (this.context !== NATIVE_CONTEXT) {
+        throw new errors.NotImplementedError();
+      }
       let pool = pools.get(this);
       if (!pool) {
         pool = new CropPool();
         pools.set(this, pool);
       }
-      const {free, waiting} = pool;
-      const slot = free.pop() ?? (await pool.waitForSlot());
-      if (slot.closed) {
-        throw new errors.NoSuchDriverError();
-      }
-      try {
-        const result = await capture(this, id, slot);
-        if (result === null) {
-          throw new errors.UnableToCaptureScreen('Element bounds exceed the current screenshot');
-        }
-        return result;
-      } finally {
-        const next = waiting.shift();
-        if (next) {
-          next.resolve(slot);
-        } else {
-          free.push(slot);
-        }
-      }
+      return pool.capture(this, id);
     }
   };
 }
