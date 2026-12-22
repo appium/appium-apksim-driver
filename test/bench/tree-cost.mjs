@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {locate, snapshot} from '../../build/lib/source.js';
-console.log('Children | Selector | Repeat (ms) | Reused DOM (ms) | New tree (ms)');
+console.log('Children | Selector | Repeat (ms) | Reused input (ms) | New tree (ms)');
 for (const count of [20, 500, 700]) {
   const windows = [
     {
@@ -34,7 +34,7 @@ for (const count of [20, 500, 700]) {
           t.lastXPath = undefined;
         }
         const start = performance.now();
-        const found = locate(t, using, selector, scoped ? t.all[0] : undefined);
+        const found = await locate(t, using, selector, scoped ? t.all[0] : undefined);
         const time = performance.now() - start;
         assert.equal(found.length, 1);
         if (i >= 5) {

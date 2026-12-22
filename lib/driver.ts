@@ -36,6 +36,7 @@ import type {RecordingOptions} from './recording.js';
 import {ControlSocket, socketPath} from './socket.js';
 import {isEditor, focusedWindow, locate, serialize, snapshot, type Tree} from './source.js';
 import {findWeb, openBridge, webCommands, webStrategies} from './webview.js';
+import {XPathEvaluator} from './xpath.js';
 
 type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
@@ -47,6 +48,8 @@ class SessionDriver extends DeviceDriver {
   path!: string;
   bridge?: Awaited<ReturnType<typeof openBridge>>;
   context = NATIVE_CONTEXT;
+
+  private xpath = new XPathEvaluator();
 
   static executeMethodMap = EXECUTE_METHOD_MAP;
 
@@ -61,8 +64,13 @@ class SessionDriver extends DeviceDriver {
 
   override async createSession(...args: Parameters<DeviceDriver['createSession']>) {
     const session = await super.createSession(...args);
+    this.xpath.close();
+    this.xpath = new XPathEvaluator();
     try {
       this.deletion = undefined;
+      if (!this.opts.apksimWebViewRunner) {
+        this.xpath.prepare();
+      }
       if (this.opts.app || this.opts.appPackage) {
         await this.startManagedSession();
       } else {
@@ -88,6 +96,7 @@ class SessionDriver extends DeviceDriver {
   }
 
   private async releaseSession(id?: string) {
+    this.xpath.close();
     if (this.resourceChange) {
       await this.resourceChange;
     }
@@ -181,7 +190,13 @@ class SessionDriver extends DeviceDriver {
           let matches;
           if (this.context === NATIVE_CONTEXT) {
             const tree = await this.tree();
-            matches = locate(tree, strategy, selector, context ? this.elements.resolve(tree, context) : undefined);
+            matches = await locate(
+              tree,
+              strategy,
+              selector,
+              context ? this.elements.resolve(tree, context) : undefined,
+              this.xpath,
+            );
           } else {
             matches = await findWeb(this.webBridge, strategy, selector, context ? {[ELEMENT_KEY]: context} : null);
           }

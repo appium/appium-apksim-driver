@@ -7,9 +7,7 @@
  * @module source
  */
 
-import {DOMImplementation} from '@xmldom/xmldom';
 import {errors} from 'appium/driver.js';
-import fontoxpath, {type IDomFacade} from 'fontoxpath';
 
 import {
   ATTRIBUTE_ALIASES,
@@ -18,10 +16,10 @@ import {
   INVALID_XML_CHARS,
   NATIVE_STRATEGIES,
   MAX_XPATH_LENGTH,
-  STABLE_XPATH_FUNCTIONS,
   XML_ENTITIES,
   XML_ESCAPES,
 } from './constants.js';
+import {XPathEvaluator, type XPathNode} from './xpath.js';
 
 /** Raw simulator view fields used to build the native hierarchy. */
 export interface View {
@@ -53,7 +51,7 @@ interface Root {
   tag: string;
   children: Item[];
   display?: Display;
-  document?: ReturnType<typeof buildDocument>;
+  document?: ReturnType<typeof prepareXPath>;
 }
 /** A visible node with clipped bounds and a path in the current snapshot. */
 export interface Item extends Root {
@@ -66,11 +64,11 @@ export interface Item extends Root {
   cls: string;
   id: string;
 }
-/** A snapshot and its lazily computed XML, DOM and lookup results. */
+/** A snapshot and its lazily computed XML, XPath input and lookup results. */
 export type Tree = ReturnType<typeof snapshot> & {
   xml?: string;
-  scopedDocument?: ReturnType<typeof buildDocument> & {root: Item};
-  lastXPath?: {selector: string; items: Item[]; reusable?: boolean};
+  scopedDocument?: ReturnType<typeof prepareXPath> & {root: Item};
+  lastXPath?: {selector: string; items: Item[]};
 };
 function clipped(bounds?: number[], parent?: number[]) {
   if (!bounds || !parent) {
@@ -309,161 +307,104 @@ export function serialize(item: Root): string {
   return xml + '>' + item.children.map(serialize).join('') + '</' + item.tag + '>';
 }
 
-function buildDocument(root: Root) {
-  const doc = new DOMImplementation().createDocument(null, root.tag, null);
-  const records = new Map<object, Item>();
-  function append(item: Root | Item, node: ReturnType<typeof doc.createElement>) {
-    const attrs = attributes(item);
-    for (const key in attrs) {
-      if (attrs[key] != null) {
-        node.setAttribute(key, xmlValue(attrs[key]));
+// Transfer only XML-visible data. Keep WebDriver element identities in the parent.
+function prepareXPath(root: Root) {
+  const items: Item[] = [];
+  // All views share the same attribute names. Only the hierarchy has a
+  // different schema. Send each list once in document order.
+  function project(item: Root | Item): XPathNode {
+    const fields = attributes(item);
+    const keys = items.length ? undefined : Object.keys(fields);
+    const index = 'view' in item ? items.push(item) - 1 : undefined;
+    const attrs: XPathNode['attrs'] = [];
+    let column = 0;
+    for (const key in fields) {
+      const value = fields[key];
+      if (value != null) {
+        attrs[column] = typeof value === 'boolean' ? Number(value) : xmlValue(value);
       }
+      column++;
     }
-    if ('view' in item) {
-      records.set(node, item);
-    }
-    for (const child of item.children) {
-      const element = doc.createElement(child.tag);
-      node.appendChild(element);
-      append(child, element);
-    }
+    return {tag: item.tag, keys, attrs, index, children: item.children.map(project)};
   }
-  append(root, doc.documentElement!);
-  return {doc, records};
+  return {node: project(root), items};
 }
-
-// Our hierarchy has no namespaces. Look up a named attribute directly instead
-// of copying and filtering every attribute on each visited element.
-const facade: IDomFacade = Object.create(fontoxpath.domFacade);
-facade.getAllAttributes = (node, bucket) => {
-  if (bucket?.startsWith('name-') && node.nodeType === 1) {
-    const attr = (node as Element).getAttributeNode(bucket.slice(5));
-    return attr ? [attr] : [];
-  }
-  return fontoxpath.domFacade.getAllAttributes(node, bucket);
-};
 
 function xpathDocument(tree: Tree, context?: Item) {
   if (!context) {
-    return (tree.root.document ??= buildDocument(tree.root));
+    return (tree.root.document ??= prepareXPath(tree.root));
   }
   // Retain only the last isolated subtree. Its parent and siblings must stay out of scope.
   if (tree.scopedDocument?.root !== context) {
-    tree.scopedDocument = {root: context, ...buildDocument(context)};
+    tree.scopedDocument = {root: context, ...prepareXPath(context)};
   }
   return tree.scopedDocument;
 }
 
-function evaluateXPath(tree: Tree, selector: string, scope?: Item) {
-  validateXPath(selector);
-  const {doc, records} = xpathDocument(tree, scope);
-  let nodes;
-  try {
-    const context = scope ? doc.documentElement : doc;
-    // Evaluate directly so XPath 2 functions never pay for a failed XPath 1 pass.
-    nodes = fontoxpath.evaluateXPathToNodes(selector, context, facade);
-  } catch (err) {
-    const cause = err as Error;
-    throw new errors.InvalidSelectorError(cause.message, cause);
-  }
-  if (nodes.some((n) => n.nodeType !== 1)) {
-    throw new errors.InvalidSelectorError('Expected view elements');
-  }
-  return nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
-}
+// Match whole literals before looking for boolean operators. Leave escaped
+// quotes, nested expressions and other syntax to the isolated engine.
+const equality = /@([a-z][a-z-]*)=("[^"\r]*"|'[^'\r]*')/.source;
+const literalPath = new RegExp(
+  String.raw`^\.?\/\/(\*|[a-zA-Z_][\w.-]*)\[${equality}(?: and (?:${equality}|not\(${equality}(?: or ${equality})?\)))?\]$`,
+);
 
-function validateXPath(selector: string) {
-  // Ordinary paths need no extra parse. Inspect syntax rather than matching
-  // literals, which may contain operator names or even complete XPath queries.
-  if (!selector.includes('to') && !selector.includes(':') && !selector.includes('function-lookup')) {
+function exactMatches(tree: Tree, selector: string, context?: Item) {
+  if (context && !selector.startsWith('.//')) {
     return;
   }
-  let ast;
-  try {
-    ast = parseSelector(selector);
-  } catch (err) {
-    const cause = err as Error;
-    throw new errors.InvalidSelectorError(cause.message, cause);
+  const prefix = context && context.path + '.';
+  const name = /^\.?\/\/([a-zA-Z_][\w.-]*)$/.exec(selector)?.[1];
+  if (name) {
+    return tree.all.filter((item) => item.tag === name && (!prefix || item.path.startsWith(prefix)));
   }
-  if (ast.getElementsByTagNameNS('*', 'rangeSequenceExpr').length) {
-    throw new errors.InvalidSelectorError('XPath range expressions are unsupported');
+  const match = literalPath.exec(selector);
+  if (!match) {
+    return;
   }
-  // Dynamic evaluation could generate an unchecked selector at runtime.
-  // Calls and named references use functionName. Arrow calls use EQName
-  // and may carry only a prefix, without a resolved namespace URI.
-  for (const name of ['functionName', 'EQName']) {
-    for (const fn of Array.from(ast.getElementsByTagNameNS('*', name))) {
-      if (
-        fn.textContent === 'function-lookup' ||
-        fn.getAttribute('xqx:prefix') === 'fontoxpath' ||
-        fn.getAttribute('xqx:URI') === 'http://fontoxml.com/fontoxpath'
-      ) {
-        throw new errors.InvalidSelectorError('FontoXPath extensions and function-lookup are unsupported');
-      }
-    }
-  }
+  const [, tag, first, a, second, b, excluded, c, other, d] = match;
+  const firstValue = a.slice(1, -1);
+  const secondValue = b?.slice(1, -1);
+  const excludedValue = c?.slice(1, -1);
+  const otherValue = d?.slice(1, -1);
+  return tree.all.filter(
+    (item) =>
+      (tag === '*' || item.tag === tag) &&
+      (!prefix || item.path.startsWith(prefix)) &&
+      xmlAttribute(item, first) === firstValue &&
+      (!second || xmlAttribute(item, second) === secondValue) &&
+      (!excluded || xmlAttribute(item, excluded) !== excludedValue) &&
+      (!other || xmlAttribute(item, other) !== otherValue),
+  );
 }
 
-function parseSelector(selector: string) {
-  const doc = new DOMImplementation().createDocument(null, 'query', null);
-  return fontoxpath.parseScript<Element>(selector, {}, doc as unknown as Document);
-}
-
-function canReuseXPath(selector: string) {
-  if (selector.includes('#') || selector.includes('=>')) {
-    return false;
-  }
-  if (!selector.includes('(')) {
-    return true;
-  }
-  try {
-    const ast = parseSelector(selector);
-    const functions = ast.getElementsByTagNameNS('*', 'functionName');
-    return Array.from(functions).every(
-      (fn) =>
-        fn.getAttribute('xqx:URI') === 'http://www.w3.org/2005/xpath-functions' &&
-        STABLE_XPATH_FUNCTIONS.has(fn.textContent ?? ''),
-    );
-  } catch {
-    // Cache analysis must never change whether a valid lookup succeeds.
-    return false;
-  }
-}
-
-function locateByXPath(tree: Tree, selector: string, context?: Item) {
+async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvaluator, context?: Item) {
   if (selector.length > MAX_XPATH_LENGTH) {
     throw new errors.InvalidSelectorError('XPath exceeds ' + MAX_XPATH_LENGTH + ' UTF-16 code units');
   }
-  if (context) {
-    return evaluateXPath(tree, selector, context);
+  if (!context && tree.lastXPath?.selector === selector) {
+    return tree.lastXPath.items;
   }
-
-  const last = tree.lastXPath;
-  if (last?.selector === selector) {
-    last.reusable ??= canReuseXPath(selector);
-    if (last.reusable) {
-      return last.items;
-    }
-    return evaluateXPath(tree, selector);
-  }
-
-  // An exact attribute match needs no XML DOM. Complex expressions use the XPath engine.
-  const exact = /^\/\/(\*|[a-zA-Z_][\w.-]*)\[@([a-z][a-z-]*)=(?:"([^"]*)"|'([^']*)')\]$/.exec(selector);
+  const exact = exactMatches(tree, selector, context);
   if (exact) {
-    const [, tag, name, quoted, singleQuoted] = exact;
-    const value = quoted ?? singleQuoted;
-    const items = tree.all.filter((item) => (tag === '*' || item.tag === tag) && xmlAttribute(item, name) === value);
-    tree.lastXPath = {selector, items, reusable: true};
-    return items;
+    if (!context) {
+      tree.lastXPath = {selector, items: exact};
+    }
+    return exact;
   }
-
-  const items = evaluateXPath(tree, selector);
-  tree.lastXPath = {selector, items};
-  return items;
+  const {node, items} = xpathDocument(tree, context);
+  const result = await evaluator.run({root: node, selector, scoped: !!context});
+  const matches = result.indices.map((index) => items[index]);
+  if (!context) {
+    tree.lastXPath = result.reusable ? {selector, items: matches} : undefined;
+  }
+  return matches;
 }
 
+// Direct callers such as the replay benchmarks have no Appium session.
+const standalone = new XPathEvaluator();
+
 /** Find matching native nodes within a snapshot or an element subtree. */
-export function locate(tree: Tree, strategy: string, selector: string, context?: Item) {
+export async function locate(tree: Tree, strategy: string, selector: string, context?: Item, evaluator = standalone) {
   if (!NATIVE_STRATEGIES.includes(strategy)) {
     throw new errors.InvalidSelectorError(strategy);
   }
@@ -471,7 +412,7 @@ export function locate(tree: Tree, strategy: string, selector: string, context?:
     return [];
   }
   if (strategy === 'xpath') {
-    return locateByXPath(tree, selector, context);
+    return locateByXPath(tree, selector, evaluator, context);
   }
 
   const prefix = context && context.path + '.';
