@@ -92,6 +92,8 @@ export async function openBridge(warn: (message: string) => void) {
   };
 }
 
+const evaluateSource = '(' + evaluate.toString().replaceAll('\n', ' ') + ')(...';
+
 /** Poll the same WebView for a returned Promise without replaying the script. */
 export async function runWebScript(
   body: string,
@@ -99,9 +101,9 @@ export async function runWebScript(
   scriptTimeout: number | null | undefined,
   send: (js: string, remaining: number | null, Timeout: new () => Error) => Promise<string>,
 ) {
-  const id = randomUUID();
-  const params = JSON.stringify([body, args, ELEMENT_KEY, MAX_ELEMENT_REFERENCES, id]);
-  const js = '(' + evaluate.toString() + ')(...' + params + ')';
+  // Keep repeated synchronous scripts byte-identical for the renderer's code cache.
+  const params = JSON.stringify([body, args, ELEMENT_KEY, MAX_ELEMENT_REFERENCES]);
+  const js = evaluateSource + params + ')';
   const Timeout = scriptTimeout === undefined ? errors.TimeoutError : errors.ScriptTimeoutError;
   const timeout = scriptTimeout === undefined ? WEBVIEW_SCRIPT_TIMEOUT_MS : scriptTimeout;
   const deadline = timeout === null ? null : performance.now() + timeout;
@@ -111,8 +113,9 @@ export async function runWebScript(
   }
   // Read an already resolved Promise immediately. Back off for slow scripts
   // so pending fetches do not keep posting work to the Android UI thread.
-  const poll = 'document.__apksimRead?.(' + JSON.stringify(id) + ')';
+  const poll = 'document.__apksimRead?.(' + JSON.stringify(reply.pending) + ')';
   let delay = 4;
+  const started = performance.now();
   while (reply.pending) {
     const remaining = deadline === null ? null : Math.ceil(deadline - performance.now());
     if (remaining !== null && remaining <= 0) {
@@ -125,7 +128,7 @@ export async function runWebScript(
         throw new Timeout();
       }
       await wait(Math.min(delay, Math.ceil(budget / 2)));
-      delay = Math.min(delay * 2, 40);
+      delay = Math.min(delay * 2, performance.now() - started < 250 ? 10 : 30);
     }
   }
   return reply.value ?? null;
@@ -154,7 +157,7 @@ function parseReply(line: string, Timeout: new () => Error) {
 }
 
 // Serialized into the page by evaluateJavascript. Keep element IDs scoped to this document.
-function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxReferences: number, requestId: string) {
+function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxReferences: number) {
   const {nodes, ids} = ((
     document as Document & {__apksimNodes?: {nodes: Map<string, Element>; ids: WeakMap<Element, string>}}
   ).__apksimNodes ??= {nodes: new Map(), ids: new WeakMap()});
@@ -220,6 +223,7 @@ function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxR
     if (typeof then !== 'function') {
       return success(value);
     }
+    const requestId = 'script-' + Math.random().toString(36).slice(2);
     let result: ReturnType<typeof success> | ReturnType<typeof failure> | undefined;
     page.__apksimRead = (id: string) => {
       if (id !== requestId) {
@@ -248,7 +252,7 @@ function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxR
       }
     }
     void settle();
-    return {pending: true};
+    return {pending: requestId};
   } catch (err) {
     return failure(err);
   }

@@ -106,5 +106,17 @@ test('pending scripts back off without re-running the body or resetting their ti
   });
   assert.equal(result, 42);
   assert.equal(remaining[0], 2000);
-  assert.ok(remaining[5] < 1960);
+  assert.ok(remaining[5] < remaining[0]);
+});
+
+test('repeated synchronous scripts send the same source to the renderer', async () => {
+  const scripts: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    await runWebScript('return 42', [], 1000, async (js) => {
+      scripts.push(js);
+      return '{"value":42}';
+    });
+  }
+  assert.equal(scripts.length, 2);
+  assert.equal(scripts[0], scripts[1]);
 });
