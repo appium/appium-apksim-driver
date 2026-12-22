@@ -107,6 +107,8 @@ function canReuseXPath(selector: string, validated?: Element) {
   }
 }
 
+// Stability depends only on the expression, even when the snapshot changes.
+let lastStableSelector: string | undefined;
 let cached: ReturnType<typeof buildDocument> | undefined;
 
 export function evaluate({root, selector, scoped}: XPathRequest) {
@@ -127,5 +129,23 @@ export function evaluate({root, selector, scoped}: XPathRequest) {
     throw new Error('XPath returned too many results');
   }
   const indices = nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
-  return {indices, reusable: !scoped && canReuseXPath(selector, validated)};
+  if (!scoped && selector !== lastStableSelector && canReuseXPath(selector, validated)) {
+    lastStableSelector = selector;
+  }
+  return {indices, reusable: !scoped && selector === lastStableSelector};
+}
+
+/** Exercise the parser and traversal without retaining the sample document. */
+export function warmUp() {
+  try {
+    const view = {tag: 'view', attrs: {text: 'sample'}, children: []};
+    evaluate({
+      root: {tag: 'hierarchy', attrs: {}, children: Array(64).fill(view)},
+      selector: '//view[@text and matches(@text, ".")]',
+      scoped: false,
+    });
+  } finally {
+    cached = undefined;
+    lastStableSelector = undefined;
+  }
 }

@@ -3,7 +3,7 @@
  */
 import {Worker} from 'node:worker_threads';
 
-import {evaluate} from './xpath-evaluator.js';
+import {evaluate, warmUp} from './xpath-evaluator.js';
 import type {XPathRequest} from './xpath.js';
 
 function stop() {
@@ -15,7 +15,12 @@ process.once('disconnect', stop);
 watchdog.once('error', stop);
 watchdog.once('exit', stop);
 
+// Prime the parser and traversal only when startup has a head start.
+// A request already waiting on IPC should go straight to evaluation.
+const warmup = setTimeout(warmUp, 20);
+
 process.on('message', (request: XPathRequest & {timeoutMs: number}) => {
+  clearTimeout(warmup);
   watchdog.postMessage(request.timeoutMs);
   try {
     const reply = evaluate(request);

@@ -578,3 +578,14 @@ test('isolated results follow updated matches, changing scopes and rebuilt snaps
   assert.deepEqual(await find(['hit', 'hit']), ['row0', 'row1']);
   assert.deepEqual(await find(['miss']), []);
 });
+
+test('stable XPath analysis never reuses results across documents or scopes', async (t) => {
+  const evaluator = new XPathEvaluator();
+  t.after(() => evaluator.close());
+  const root = {tag: 'Panel', attrs: {text: 'one'}, index: 0, children: []};
+  const selector = '//Panel[matches(@text, "^one$")]';
+  assert.deepEqual(await evaluator.run({root, selector, scoped: false}), {indices: [0], reusable: true});
+  const changed = {...root, attrs: {text: 'two'}};
+  assert.deepEqual(await evaluator.run({root: changed, selector, scoped: false}), {indices: [], reusable: true});
+  assert.equal((await evaluator.run({root, selector, scoped: true})).reusable, false);
+});
