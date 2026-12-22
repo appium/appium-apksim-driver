@@ -362,6 +362,40 @@ function exactMatches(tree: Tree, selector: string, context?: Item) {
   );
 }
 
+// Recognize one string predicate on a descendant step. Never compile a
+// client pattern in Appium. Only plain text and optional anchors are local.
+function stringPredicate(selector: string) {
+  const match =
+    /^\.?\/\/(\*|[a-zA-Z_][\w.-]*)\[(contains|starts-with|ends-with|matches)\(@([a-z][a-z-]*),[ \t]*(?:"([^"\r]*)"|'([^'\r]*)')\)\]$/.exec(
+      selector,
+    );
+  if (!match) {
+    return;
+  }
+  const [, tag, fn, attribute, double, single] = match;
+  const pattern = double ?? single;
+  const start = fn === 'starts-with' || (fn === 'matches' && pattern.startsWith('^'));
+  const end = fn === 'ends-with' || (fn === 'matches' && pattern.endsWith('$'));
+  const text = fn === 'matches' ? pattern.slice(start ? 1 : 0, end ? -1 : undefined) : pattern;
+  if (fn === 'matches' && /[.*+?^{}$()|[\]\\]/.test(text)) {
+    // The isolated engine needs only this attribute for the entire predicate.
+    return {attribute, tag, pattern};
+  }
+  return {
+    attribute,
+    test(item: Item) {
+      if (tag !== '*' && tag !== item.tag) {
+        return false;
+      }
+      const value = xmlAttribute(item, attribute) ?? '';
+      if (start) {
+        return end ? value === text : value.startsWith(text);
+      }
+      return end ? value.endsWith(text) : value.includes(text);
+    },
+  };
+}
+
 async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvaluator, context?: Item) {
   if (selector.length > MAX_XPATH_LENGTH) {
     throw new errors.InvalidSelectorError('XPath exceeds ' + MAX_XPATH_LENGTH + ' UTF-16 code units');
@@ -369,12 +403,37 @@ async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvalu
   if (!context && tree.lastXPath?.selector === selector) {
     return tree.lastXPath.items;
   }
-  const exact = exactMatches(tree, selector, context);
+  const indexed = !context && /^\(\/\/([a-zA-Z_][\w.-]*)\)\[([1-9]\d{0,8})\]$/.exec(selector);
+  if (indexed && indexed[1] !== 'hierarchy') {
+    let remaining = Number(indexed[2]);
+    const item = tree.all.find((item) => item.tag === indexed[1] && --remaining === 0);
+    return item ? [item] : [];
+  }
+  const predicate = selector.includes('(') ? stringPredicate(selector) : undefined;
+  const prefix = context && context.path + '.';
+  const test = predicate?.test;
+  const exact =
+    test && (!context || selector.startsWith('.//'))
+      ? tree.all.filter((item) => (!prefix || item.path.startsWith(prefix)) && test(item))
+      : exactMatches(tree, selector, context);
   if (exact) {
     if (!context) {
       tree.lastXPath = {selector, items: exact};
     }
     return exact;
+  }
+  if (predicate && predicate.pattern !== undefined && (!context || selector.startsWith('.//'))) {
+    const {tag, attribute, pattern} = predicate;
+    const candidates = tree.all.filter(
+      (item) => (!prefix || item.path.startsWith(prefix)) && (tag === '*' || tag === item.tag),
+    );
+    const values = candidates.map((item) => xmlAttribute(item, attribute) ?? '');
+    const result = await evaluator.run({selector, scoped: !!context, filter: {values, pattern}});
+    const matches = result.indices.map((index) => candidates[index]);
+    if (!context) {
+      tree.lastXPath = {selector, items: matches};
+    }
+    return matches;
   }
   const {node, items} = xpathDocument(tree, context);
   const result = await evaluator.run({root: node, selector, scoped: !!context});

@@ -130,6 +130,17 @@ for (const query of [
   '//*[@displayed="true"]',
   '//*[@resource-id="items"]/*',
   '//*[contains(@text,"B")]',
+  '//*[matches(@text,"^Outside$")]',
+  "//*[matches(@text, 'Out')]",
+  '//*[matches(@text,"side$")]',
+  '//*[matches(@text,"^Out")]',
+  '//*[matches(@text,"^Out.*e$")]',
+  '//*[starts-with(@text, "Out")]',
+  '//*[ends-with(@text, "side")]',
+  '//*[matches(@content-desc,"^$") and @resource-id]',
+
+  '(//android.widget.TextView)[1]',
+  '(//android.widget.TextView)[10]',
   '//*[@*="outside"]',
   '//*[@unknown or @text="Outside"]',
   '//*[@content-desc=""]',
@@ -427,7 +438,7 @@ test('Snapshot projection errors retain their original type', async () => {
     },
   });
   await assert.rejects(
-    () => locate(tree, 'xpath', '//*[contains(@text,"to")]'),
+    () => locate(tree, 'xpath', '//*[contains(normalize-space(@text),"to")]'),
     (err) => err === failure,
   );
 });
@@ -518,4 +529,54 @@ test('XPath literals containing and or escaped quotes retain their meaning', asy
   const tree = await driver.tree();
   assert.equal((await locate(tree, 'xpath', "//*[@text='it''s ready' and @enabled='true']")).length, 1);
   assert.equal((await locate(tree, 'xpath', `//*[@text='a and @enabled="true"']`)).length, 0);
+});
+
+test('literal matches bypass the evaluator while regex syntax stays isolated', async () => {
+  const {driver, row} = fixture();
+  row.text = 'Outside\n';
+  const tree = await driver.tree();
+  const evaluator = new XPathEvaluator();
+  evaluator.close();
+  const query = '//*[matches(@text,"^Outside$")]';
+  const matches = await locate(tree, 'xpath', query, undefined, evaluator);
+  assert.deepEqual(
+    matches.map((item) => item.id),
+    ['outside'],
+  );
+  const list = (await locate(tree, 'id', 'items'))[0];
+  assert.deepEqual(await locate(tree, 'xpath', '.' + query, list, evaluator), []);
+  for (const pattern of ['^Out.*e$', 'Out|In', '[O]ut', 'Out\\w+', '(Out)', 'Out{1}']) {
+    await assert.rejects(
+      locate(tree, 'xpath', '//*[matches(@text,"' + pattern + '")]', undefined, evaluator),
+      /closed/,
+    );
+  }
+});
+
+test('isolated regex filters preserve scope and subsequent DOM lookups', async () => {
+  const tree = await fixture().driver.tree();
+  const scope = (await locate(tree, 'id', 'items'))[0];
+  for (const parent of [undefined, scope]) {
+    const text = await locate(tree, 'xpath', './/*[matches(@text,"^A.*")]', parent);
+    assert.deepEqual(
+      text.map((x) => x.id),
+      ['entry'],
+    );
+    const ids = await locate(tree, 'xpath', './/*[matches(@resource-id,"^en.*")]', parent);
+    assert.deepEqual(ids, text);
+    assert.deepEqual(await locate(tree, 'xpath', './/*[@enabled="true" and @resource-id="entry"][1]', parent), text);
+  }
+});
+
+test('isolated filters preserve duplicates, empty attributes and invalid patterns', async () => {
+  const {driver, row} = fixture();
+  row.text = 'Outside';
+  const tree = await driver.tree();
+  const results = await locate(tree, 'xpath', '//*[matches(@text,"^Out.*")]');
+  assert.deepEqual(
+    results.map((item) => item.id),
+    ['entry', 'outside'],
+  );
+  assert.equal((await locate(tree, 'xpath', '//*[matches(@missing,"^a*$")]')).length, tree.all.length);
+  await assert.rejects(locate(tree, 'xpath', '//*[matches(@text,"[")]'), {name: 'InvalidSelectorError'});
 });

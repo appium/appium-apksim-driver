@@ -14,9 +14,12 @@ export interface XPathNode {
 /** A single document or subtree lookup. */
 export interface XPathRequest {
   root?: XPathNode;
+  filter?: {values: string[]; pattern: string};
   selector: string;
   scoped: boolean;
 }
+
+type Query = XPathRequest & ({root: XPathNode} | {filter: NonNullable<XPathRequest['filter']>});
 
 interface Result {
   indices: number[];
@@ -48,7 +51,7 @@ export class XPathEvaluator {
   private closed = false;
   private pending?: {resolve: (reply: Reply) => void; reject: (reason: Error) => void};
 
-  run(request: Required<XPathRequest>, timeoutMs = 5000) {
+  run(request: Query, timeoutMs = 5000) {
     const result = this.tail.then(() => this.evaluate(request, timeoutMs));
     this.tail = result.then(
       () => undefined,
@@ -92,7 +95,7 @@ export class XPathEvaluator {
     return child;
   }
 
-  private async evaluate({root, selector, scoped}: Required<XPathRequest>, timeoutMs: number) {
+  private async evaluate({root, selector, scoped, filter}: Query, timeoutMs: number) {
     if (this.closed) {
       throw new errors.InvalidSelectorError('XPath evaluator closed');
     }
@@ -102,7 +105,7 @@ export class XPathEvaluator {
     try {
       const reply = await new Promise<Reply>((resolve, reject) => {
         this.pending = {resolve, reject};
-        child.send({root: this.root === root ? undefined : root, selector, scoped, timeoutMs});
+        child.send({root: this.root === root ? undefined : root, selector, scoped, filter, timeoutMs});
       });
       // Only omit the input after a successful exchange with this process.
       this.root = 'error' in reply ? undefined : root;

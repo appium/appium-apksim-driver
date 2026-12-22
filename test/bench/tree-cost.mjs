@@ -24,6 +24,8 @@ for (const count of [20, 500, 700]) {
     ['xpath', './/android.widget.TextView[@resource-id="row3"]', true],
     ['xpath', '//android.widget.TextView[@resource-id="row3" and @enabled="true"]'],
     ['xpath', '//android.widget.TextView[matches(@text,"^Row 3$")]'],
+    ['xpath', '//android.widget.TextView[matches(@text,"^Row [3]$")]'],
+    ['xpath', '(//android.widget.TextView)[4]'],
   ]) {
     const stats = [];
     for (const mode of ['repeat', 'dom', 'fresh']) {
