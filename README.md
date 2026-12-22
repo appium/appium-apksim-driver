@@ -8,7 +8,8 @@ over a local Unix socket. Native sessions need no ADB or UiAutomator2 server.
 
 **Experimental.** ApkSim is experimental and its undocumented socket protocol
 may change. This driver will stay on **0.x** while ApkSim is experimental.
-Any 0.x release may introduce breaking changes. The earliest we will release
+Starting with [0.1.0](docs/releases.md), breaking changes increment the minor
+version (for example, 0.1.0 to 0.2.0). The earliest we will release
 a stable driver (1.0.0) is when ApkSim itself reaches a stable release.
 
 Use a trusted APK and client on a dedicated host. The simulator runs app code
@@ -32,9 +33,19 @@ Native Windows supports building, testing and registering the driver only.
 
 ## Install and run
 
-Run these commands in Bash. Use the same user and home directory for Appium
-and Android CLI. The examples use the checkout's Appium binary and a separate
-driver installation directory.
+After the first npm release, install the driver with Appium 4. Append
+`@0.1.0` to the package name to pin the initial version.
+
+```sh
+appium driver install --source=npm @appium/apksim-driver
+appium driver list --installed
+```
+
+To run from source, use Bash and the same user and home directory for
+Appium and Android CLI. The examples below use the checkout's Appium binary
+and a separate driver installation directory. For an npm installation, use
+`appium` in place of `npx --no-install appium` in the server commands and
+keep the same `APPIUM_HOME` you used during installation.
 
 ```sh
 git clone https://github.com/appium/appium-apksim-driver.git
@@ -122,7 +133,7 @@ Connect to the same server URL with the matching instance name. Omit both
 | Run examples or reproduce CI | [Ruby and Node.js tests](docs/testing.md) · [Appium MCP](docs/testing.md#appium-mcp) · [Test environments](docs/testing.md#test-environments) |
 | Evaluate performance | [Benchmark results](docs/comparisons.md) · [Reproduction steps](test/bench/README.md) · [Real apps and parallel sessions](docs/workloads.md) |
 | Use Android CLI alongside Appium | [Hierarchy size and session conflicts](docs/android-cli.md) |
-| Work on the driver | [Design principles](docs/design-principles.md) · [Architecture and modules](docs/architecture.md) |
+| Work on the driver | [Design principles](docs/design-principles.md) · [Architecture and modules](docs/architecture.md) · [Releases](docs/releases.md) |
 
 ## License
 
