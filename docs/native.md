@@ -171,11 +171,11 @@ replies reuse the parsed tree and any generated XML or XPath document.
 The driver can reuse one previous document-wide XPath result for stable
 expressions. Scoped searches and time-dependent queries are evaluated
 again. Native ID and class lookups do not require a DOM. Simple descendant
-paths can skip the DOM for a literal attribute equality, optionally followed
-by another equality, `and not(A)` or `and not(A or B)`, where A and B are also
-literal attribute equalities. Other native expressions use `fontoxpath`,
-including `matches()` with two arguments and
-`ends-with()`. Class names and supported functions can differ from UiAutomator2.
+paths can skip the DOM for a tag name alone or a literal attribute equality
+optionally followed by another equality, `and not(A)` or `and not(A or B)`.
+A and B must also be literal attribute equalities. Other native expressions
+use `fontoxpath`, including `matches()` with two arguments and `ends-with()`.
+Class names and supported functions can differ from UiAutomator2.
 Native XPath rejects integer ranges (the `to` operator) and selectors longer
 than 16,384 UTF-16 code units. It also rejects FontoXPath extension functions
 and `function-lookup` to prevent dynamic evaluation of unchecked selectors.

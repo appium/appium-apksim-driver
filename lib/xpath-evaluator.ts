@@ -140,10 +140,11 @@ export function evaluate({root, selector, scoped}: XPathRequest) {
 /** Exercise the parser and traversal without retaining the sample document. */
 export function warmUp() {
   try {
-    const view = {tag: 'view', attrs: ['sample'], children: []};
+    // Exercise both attribute types and the element-to-index mapping.
+    const view = {tag: 'view', attrs: ['sample', 1], index: 0, children: []};
     evaluate({
-      root: {tag: 'hierarchy', keys: ['text'], attrs: [], children: Array(32).fill(view)},
-      selector: '//view[matches(@text, ".")]',
+      root: {tag: 'hierarchy', keys: ['text', 'enabled'], attrs: [], children: Array(32).fill(view)},
+      selector: '//view[@enabled="true" and matches(@text, ".")]',
       scoped: false,
     });
   } finally {

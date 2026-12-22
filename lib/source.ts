@@ -352,6 +352,11 @@ function exactMatches(tree: Tree, selector: string, context?: Item) {
   if (context && !selector.startsWith('.//')) {
     return;
   }
+  const prefix = context && context.path + '.';
+  const name = /^\.?\/\/([a-zA-Z_][\w.-]*)$/.exec(selector)?.[1];
+  if (name) {
+    return tree.all.filter((item) => item.tag === name && (!prefix || item.path.startsWith(prefix)));
+  }
   const match = literalPath.exec(selector);
   if (!match) {
     return;
@@ -361,7 +366,6 @@ function exactMatches(tree: Tree, selector: string, context?: Item) {
   const secondValue = b?.slice(1, -1);
   const excludedValue = c?.slice(1, -1);
   const otherValue = d?.slice(1, -1);
-  const prefix = context && context.path + '.';
   return tree.all.filter(
     (item) =>
       (tag === '*' || item.tag === tag) &&

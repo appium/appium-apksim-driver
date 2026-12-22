@@ -610,3 +610,21 @@ test('compact XPath attributes preserve gaps, ordering and types across sibling 
   }
   assert.equal((await locate(tree, 'xpath', '//Other[@class="Other" and @text=""]')).length, 1);
 });
+
+test('named descendant paths skip the evaluator and preserve document order and scope', async () => {
+  const tree = await fixture().driver.tree();
+  const parent = (await locate(tree, 'id', 'items'))[0];
+  const evaluator = new XPathEvaluator();
+  evaluator.close();
+  const query = '//android.widget.TextView';
+  const rows = await locate(tree, 'xpath', query, undefined, evaluator);
+  assert.deepEqual(
+    rows.map((item) => item.id),
+    ['entry', 'outside'],
+  );
+  assert.deepEqual(await locate(tree, 'xpath', '.' + query, parent, evaluator), [rows[0]]);
+  assert.deepEqual(await locate(tree, 'xpath', '.' + query, rows[0], evaluator), []);
+  assert.deepEqual(await locate(tree, 'xpath', '//hierarchy', undefined, evaluator), []);
+  await assert.rejects(locate(tree, 'xpath', query, parent, evaluator), /closed/);
+  await assert.rejects(locate(tree, 'xpath', query + '[1]', undefined, evaluator), /closed/);
+});
