@@ -41,7 +41,7 @@ type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
 class SessionDriver extends DeviceDriver {
   private deletion?: Promise<void>;
-  private resourceChange = Promise.resolve();
+  private resourceChange?: Promise<void>;
 
   override locatorStrategies = NATIVE_STRATEGIES;
   path!: string;
@@ -88,7 +88,9 @@ class SessionDriver extends DeviceDriver {
   }
 
   private async releaseSession(id?: string) {
-    await this.resourceChange;
+    if (this.resourceChange) {
+      await this.resourceChange;
+    }
     await this.recorder.discard();
     this.resetAppState();
     this.bridge?.close();
@@ -335,18 +337,19 @@ class SessionDriver extends DeviceDriver {
     if (this.opts.apksimWebViewRunner) {
       throw new errors.UnsupportedOperationError('Recording requires a native socket');
     }
-    if (this.process && !this.process.pid) {
-      throw new errors.UnsupportedOperationError('Activate the managed app before recording');
-    }
-    return this.trackResourceChange(() =>
-      this.recorder.start(
+    return this.trackResourceChange(() => {
+      // An earlier queued app change may have started or stopped the process.
+      if (this.process && !this.process.pid) {
+        throw new errors.UnsupportedOperationError('Activate the managed app before recording');
+      }
+      return this.recorder.start(
         {
           command: (line) => this.command(line),
           window: this.opts.apksimWindow ? this.process : undefined,
         },
         options,
-      ),
-    );
+      );
+    });
   }
 
   async mobileStopRecordingScreen(...args: unknown[]) {
@@ -436,12 +439,17 @@ class SessionDriver extends DeviceDriver {
     const done = Promise.withResolvers<void>();
     this.resourceChange = done.promise;
     try {
-      await before;
-      if (this.deletion) {
-        throw new errors.NoSuchDriverError('Session is closing');
+      if (before) {
+        await before;
+        if (this.deletion) {
+          throw new errors.NoSuchDriverError('Session is closing');
+        }
       }
       return await start();
     } finally {
+      if (this.resourceChange === done.promise) {
+        this.resourceChange = undefined;
+      }
       done.resolve();
     }
   }

@@ -178,3 +178,33 @@ test('a failed recording change does not block a queued change', async (t) => {
   ]);
   assert.deepEqual(events, ['start', 'failed', 'stop']);
 });
+
+test('queued recordings validate the process after termination and activation', async (t) => {
+  const driver = new ApkSimDriver();
+  let pid: number | undefined = 42;
+  driver.process = {
+    path: '',
+    display: undefined,
+    get pid() {
+      return pid;
+    },
+    isInstalled: async () => true,
+    restart: async () => {
+      pid = 43;
+    },
+    terminate: async () => {
+      pid = undefined;
+    },
+    stop: async () => {},
+  };
+  driver.queryAppState = async () => (pid ? 4 : 1);
+  const start = t.mock.method(ScreenRecorder.prototype, 'start', async () => 'started');
+  await Promise.all([
+    driver.terminateApp('demo'),
+    assert.rejects(driver.mobileStartRecordingScreen(), /Activate the managed app/),
+  ]);
+  assert.equal(start.mock.callCount(), 0);
+  const [, recording] = await Promise.all([driver.activateApp('demo'), driver.mobileStartRecordingScreen()]);
+  assert.equal(recording, 'started');
+  assert.equal(start.mock.callCount(), 1);
+});
