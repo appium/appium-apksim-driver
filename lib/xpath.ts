@@ -62,13 +62,16 @@ export class XPathEvaluator {
     });
   }
 
-  run(request: Required<XPathRequest>, timeoutMs = 5000) {
-    const result = this.tail.then(() => this.evaluate(request, timeoutMs));
-    this.tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+  async run(request: Required<XPathRequest>, timeoutMs = 5000) {
+    const previous = this.tail;
+    const done = Promise.withResolvers<void>();
+    this.tail = done.promise;
+    await previous;
+    try {
+      return await this.evaluate(request, timeoutMs);
+    } finally {
+      done.resolve();
+    }
   }
 
   close() {

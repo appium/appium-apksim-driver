@@ -1,9 +1,12 @@
 /** Evaluate selectors in the session XPath process. */
 
 import {DOMImplementation} from '@xmldom/xmldom';
-import fontoxpath, {type IDomFacade} from 'fontoxpath';
+import * as fontoxpath from 'fontoxpath';
 
 import type {XPathRequest, XPathNode} from './xpath.js';
+
+// Node exposes FontoXPath's CommonJS entry point through the default export.
+const {domFacade, evaluateXPathToNodes, parseScript} = fontoxpath.default;
 
 const STABLE_XPATH_FUNCTIONS = new Set([
   'contains',
@@ -41,19 +44,22 @@ function buildDocument(root: XPathNode) {
       append(child, element);
     }
   }
-  append(root, doc.documentElement!);
+  if (!doc.documentElement) {
+    throw new Error('Missing XPath document element');
+  }
+  append(root, doc.documentElement);
   return {doc, records};
 }
 
 // Our hierarchy has no namespaces. Look up a named attribute directly instead
 // of copying and filtering every attribute on each visited element.
-const facade: IDomFacade = Object.create(fontoxpath.domFacade);
+const facade: fontoxpath.IDomFacade = Object.create(domFacade);
 facade.getAllAttributes = (node, bucket) => {
   if (bucket?.startsWith('name-') && node.nodeType === 1) {
     const attr = (node as Element).getAttributeNode(bucket.slice(5));
     return attr ? [attr] : [];
   }
-  return fontoxpath.domFacade.getAllAttributes(node, bucket);
+  return domFacade.getAllAttributes(node, bucket);
 };
 
 function validateXPath(selector: string) {
@@ -85,7 +91,7 @@ function validateXPath(selector: string) {
 
 function parseSelector(selector: string) {
   const doc = new DOMImplementation().createDocument(null, 'query', null);
-  return fontoxpath.parseScript<Element>(selector, {}, doc as unknown as Document);
+  return parseScript<Element>(selector, {}, doc as unknown as Document);
 }
 
 function canReuseXPath(selector: string, validated?: Element) {
@@ -122,7 +128,7 @@ export function evaluate({root, selector, scoped}: XPathRequest) {
     throw new Error('Missing XPath document');
   }
   const {doc, records} = cached;
-  const nodes = fontoxpath.evaluateXPathToNodes(selector, scoped ? doc.documentElement : doc, facade);
+  const nodes = evaluateXPathToNodes(selector, scoped ? doc.documentElement : doc, facade);
   if (nodes.some((n) => n.nodeType !== 1)) {
     throw new Error('Expected view elements');
   }
@@ -130,7 +136,13 @@ export function evaluate({root, selector, scoped}: XPathRequest) {
   if (nodes.length > 100_000) {
     throw new Error('XPath returned too many results');
   }
-  const indices = nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
+  const indices: number[] = [];
+  for (const node of nodes) {
+    const index = records.get(node);
+    if (index !== undefined) {
+      indices.push(index);
+    }
+  }
   if (!scoped && selector !== lastStableSelector && canReuseXPath(selector, validated)) {
     lastStableSelector = selector;
   }
