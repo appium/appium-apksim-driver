@@ -186,7 +186,7 @@ enforce a five-second evaluation timeout. A timeout or process failure returns
 an invalid selector error. The next query can start a fresh process. The child
 remains available until the session ends. Only accept selectors from trusted clients.
 
-See the [XPath comparison](comparisons.md).
+See [first and repeated XPath lookup times](comparisons.md#first-xpath-lookup-on-windows).
 
 The driver clips child rectangles to visible parent bounds, filters empty
 Compose interop hosts and maps DecorView and AndroidComposeView to the widget
