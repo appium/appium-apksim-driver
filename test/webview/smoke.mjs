@@ -59,6 +59,23 @@ try {
   });
   const field = await find('css selector', '#field');
   const execute = (script) => cmd('/execute/sync', {script, args: []});
+  assert.deepEqual(await execute('return Promise.resolve(document.querySelector("#field"))'), field);
+  await assert.rejects(execute('return Promise.reject(new Error("rejected"))'), {code: 'javascript error'});
+  const option = await execute(`
+    const select = document.body.appendChild(document.createElement('select'));
+    select.required = true;
+    select.id = 'country';
+    select.add(new Option('Choose', ''));
+    select.add(new Option('Japan', 'JP'));
+    select.addEventListener('change', () => window.country = select.value);
+    return select.options[1];
+  `);
+  const country = '/element/' + (await find('id', 'country'))[key];
+  assert.equal(await cmd(country + '/attribute/required'), 'true');
+  assert.equal(await cmd(country + '/attribute/multiple'), null);
+  await cmd('/element/' + option[key] + '/click', {});
+  assert.equal(await execute('return window.country'), 'JP');
+  await execute('document.querySelector("#country").remove()');
   for (const script of [
     'return document.querySelectorAll("#field")',
     'return document.getElementsByTagName("input")',
@@ -80,6 +97,7 @@ try {
   assert.equal(await cmd('/url'), 'https://example.test/');
   assert.match(await cmd('/source'), /<button/);
   await cmd('/timeouts', {script: 50});
+  await assert.rejects(execute('return new Promise(() => {})'), {code: 'script timeout'});
   await assert.rejects(execute('const stop = Date.now()+250; while(Date.now()<stop) {}'), {code: 'script timeout'});
   // The session timeout only applies to Execute Script. DOM reads must
   // still work while a previous script finishes in the renderer.
