@@ -523,3 +523,25 @@ test('only a WebView lookup retries once when Back exposes another connection', 
   await assert.rejects(driver.findElOrEls('id', 'field', false), errors.NoSuchContextError);
   assert.equal(calls, 5);
 });
+
+test('app-namespaced alert titles are read only from the active window', async () => {
+  const {driver} = simulator();
+  const title = {class: 'Text', resourceId: 'demo:id/alertTitle', text: 'Delete file?'};
+  const message = {class: 'Text', resourceId: 'android:id/message', text: 'This cannot be undone.'};
+  const children = [title, message];
+  driver.tree = async () =>
+    snapshot(
+      {
+        windows: [
+          {name: 'demo/.Main', root: {class: 'Frame', children: [{...title, text: 'Background'}]}},
+          {name: 'dialog', focused: true, root: {class: 'Frame', children}},
+        ],
+      },
+      true,
+    );
+  assert.equal(await driver.getAlertText(), 'Delete file?\nThis cannot be undone.');
+  children.pop();
+  assert.equal(await driver.getAlertText(), 'Delete file?');
+  children.pop();
+  await assert.rejects(driver.getAlertText(), {name: 'NoAlertOpenError'});
+});

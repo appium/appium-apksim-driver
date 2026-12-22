@@ -300,10 +300,13 @@ test('element screenshots preserve the full PNG or crop the current frame with a
   const decode = t.mock.method(PNG.sync, 'read');
   assert.deepEqual(await capture('panel'), frame);
   assert.equal(decode.mock.callCount(), 0);
-  decode.mock.restore();
+
   // A resize between the bounds lookup and the screenshot requires cropping even at (0, 0).
   frame = PNG.sync.write(new PNG({width: 5, height: 4}));
-  const resized = PNG.sync.read(await capture('panel'));
+  const partial = await capture('panel');
+  assert.equal(decode.mock.callCount(), 0);
+  decode.mock.restore();
+  const resized = PNG.sync.read(partial);
   assert.deepEqual([resized.width, resized.height], [4, 3]);
   frame = frame.subarray(0, -12);
   await assert.rejects(capture('panel'));
@@ -317,6 +320,10 @@ test('element screenshots preserve the full PNG or crop the current frame with a
   frame = PNG.sync.write(new PNG({width: 2, height: 2}));
   await assert.rejects(capture('panel'), {name: 'UnableToCaptureScreen'});
   assert.equal(captures, 6);
+  frame = PNG.sync.write(new PNG({width: 5, height: 4}));
+  const [panel, button] = await Promise.all([capture('panel'), capture('button')]);
+  assert.equal(PNG.sync.read(panel).width, 4);
+  assert.equal(PNG.sync.read(button).width, 2);
 });
 
 for (const cls of [
@@ -381,4 +388,67 @@ test('Appium dispatches commands from every mixin on the same session', async (t
   driver.focusEditor = async () => ({class: 'android.widget.EditText', text: 'test'});
   await driver.executeCommand('clear', id);
   assert.deepEqual(commands, ['screenshot', 'input delete 4 4']);
+});
+
+test('element screenshot bursts bound captures and recover after an error', async () => {
+  const driver = new ApkSimDriver();
+  driver.getElementRect = async () => ({x: 0, y: 0, width: 1, height: 1});
+  const frame = PNG.sync.write(new PNG({width: 2, height: 2}));
+  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  let calls = 0;
+  driver.command = async () => {
+    const count = ++calls;
+    if (count === 2) {
+      entered.resolve();
+    }
+    await release.promise;
+    return count === 1 ? Buffer.from('invalid') : frame;
+  };
+  const results = Promise.allSettled(Array.from({length: 6}, () => driver.getElementScreenshot('test')));
+  await entered.promise;
+  const initial = calls;
+  release.resolve();
+  const settled = await results;
+  assert.equal(initial, 2);
+  assert.equal(settled.filter((r) => r.status === 'fulfilled').length, 5);
+});
+
+test('deletion cancels queued element screenshots before fetching another frame', async () => {
+  const driver = new ApkSimDriver();
+  const gate = Promise.withResolvers<void>();
+  let calls = 0;
+  driver.getElementRect = async () => {
+    calls++;
+    await gate.promise;
+    return {x: 0, y: 0, width: 1, height: 1};
+  };
+  driver.command = async () => {
+    throw new Error('unexpected capture');
+  };
+  const results = Promise.allSettled(Array.from({length: 4}, () => driver.getElementScreenshot('test')));
+  await driver.deleteSession();
+  gate.resolve();
+  for (const result of await results) {
+    assert.equal(result.status, 'rejected');
+    assert.equal(result.reason.name, 'NoSuchDriverError');
+  }
+  assert.equal(calls, 2);
+});
+
+test('partial screenshots preserve pixels at the bottom of RGB and RGBA frames', async () => {
+  const driver = new ApkSimDriver();
+  const image = new PNG({width: 32, height: 64});
+  for (let i = 0; i < image.data.length; i++) {
+    image.data[i] = (i * 37) % 256;
+  }
+  driver.getElementRect = async () => ({x: 17, y: 56, width: 15, height: 8});
+  for (const colorType of [2, 6] as const) {
+    const frame = PNG.sync.write(image, {colorType, filterType: 4});
+    driver.command = async () => frame;
+    const expected = new PNG({width: 15, height: 8});
+    PNG.bitblt(PNG.sync.read(frame), expected, 17, 56, 15, 8, 0, 0);
+    const result = PNG.sync.read(Buffer.from(await driver.getElementScreenshot('edge'), 'base64'));
+    assert.deepEqual(result.data, expected.data);
+  }
 });

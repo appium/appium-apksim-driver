@@ -52,7 +52,7 @@
     "@xmldom/xmldom": "^0.9.12",
     "asyncbox": "^7.1.0",
     "fontoxpath": "^3.34.0",
-    "pngjs": "^7.0.0"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@appium/archward": "^1.2.0",
@@ -61,7 +61,8 @@
     "@appium/tsconfig": "^2.0.0",
     "@types/node": "^26.6.12",
     "@types/pngjs": "^6.0.5",
-    "appium": "^4.0.0"
+    "appium": "^4.0.0",
+    "pngjs": "^7.0.0"
   },
   "peerDependencies": {
     "appium": "^4.0.0"
@@ -70,8 +71,7 @@
     "@appium/apksim",
     "@xmldom/xmldom",
     "asyncbox",
-    "fontoxpath",
-    "pngjs"
+    "fontoxpath"
   ],
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
