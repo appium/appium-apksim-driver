@@ -385,6 +385,36 @@ for (const change of ['moved', 'replaced']) {
   });
 }
 
+test('session deletion waits for a managed restart before releasing the app', async () => {
+  const driver = new ApkSimDriver();
+  const events: string[] = [];
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  driver.queryAppState = async () => 1;
+  driver.process = {
+    path: '',
+    pid: undefined,
+    display: undefined,
+    isInstalled: async () => true,
+    terminate: async () => {},
+    restart: async () => {
+      started.resolve();
+      await resume.promise;
+      events.push('running');
+    },
+    stop: async () => {
+      events.push('stopped');
+    },
+  };
+  const activation = driver.activateApp('demo');
+  await started.promise;
+  const deletion = driver.deleteSession();
+  await assert.rejects(driver.activateApp('demo'), /closing/);
+  resume.resolve();
+  await Promise.all([activation, deletion]);
+  assert.deepEqual(events, ['running', 'stopped']);
+});
+
 test('failed activation stops the process so retry applies the environment again', async () => {
   const driver = new ApkSimDriver();
   driver.packageName = 'demo';
@@ -492,4 +522,26 @@ test('only a WebView lookup retries once when Back exposes another connection', 
   assert.equal(calls, 3);
   await assert.rejects(driver.findElOrEls('id', 'field', false), errors.NoSuchContextError);
   assert.equal(calls, 5);
+});
+
+test('app-namespaced alert titles are read only from the active window', async () => {
+  const {driver} = simulator();
+  const title = {class: 'Text', resourceId: 'demo:id/alertTitle', text: 'Delete file?'};
+  const message = {class: 'Text', resourceId: 'android:id/message', text: 'This cannot be undone.'};
+  const children = [title, message];
+  driver.tree = async () =>
+    snapshot(
+      {
+        windows: [
+          {name: 'demo/.Main', root: {class: 'Frame', children: [{...title, text: 'Background'}]}},
+          {name: 'dialog', focused: true, root: {class: 'Frame', children}},
+        ],
+      },
+      true,
+    );
+  assert.equal(await driver.getAlertText(), 'Delete file?\nThis cannot be undone.');
+  children.pop();
+  assert.equal(await driver.getAlertText(), 'Delete file?');
+  children.pop();
+  await assert.rejects(driver.getAlertText(), {name: 'NoAlertOpenError'});
 });

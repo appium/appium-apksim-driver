@@ -26,8 +26,6 @@ export const LOGCAT_LINES = 500;
 export const PNG_HEADER = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 export const PNG_END = Buffer.from('0000000049454e44ae426082', 'hex');
 
-// Skip pngjs's per-row filter search. Use zlib's default strategy for UI color runs.
-export const CROP_PNG_OPTIONS = {filterType: 0, deflateStrategy: 0, deflateLevel: 6} as const;
 export const MAX_XPATH_LENGTH = 16384;
 export const MAX_RESPONSE_BYTES = 32 * util.MiB;
 

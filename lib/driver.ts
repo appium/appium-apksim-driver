@@ -41,6 +41,9 @@ import {XPathEvaluator} from './xpath.js';
 type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
 class SessionDriver extends DeviceDriver {
+  private deletion?: Promise<void>;
+  private resourceChange?: Promise<void>;
+
   override locatorStrategies = NATIVE_STRATEGIES;
   path!: string;
   bridge?: Awaited<ReturnType<typeof openBridge>>;
@@ -64,6 +67,7 @@ class SessionDriver extends DeviceDriver {
     this.xpath.close();
     this.xpath = new XPathEvaluator();
     try {
+      this.deletion = undefined;
       if (this.opts.app || this.opts.appPackage) {
         await this.startManagedSession();
       } else {
@@ -84,6 +88,14 @@ class SessionDriver extends DeviceDriver {
   }
 
   override async deleteSession(id?: string) {
+    // DELETE can bypass the command queue while a launch or encoder is starting.
+    return (this.deletion ??= this.releaseSession(id));
+  }
+
+  private async releaseSession(id?: string) {
+    if (this.resourceChange) {
+      await this.resourceChange;
+    }
     await this.recorder.discard();
     this.resetAppState();
     this.xpath.close();
@@ -328,25 +340,32 @@ class SessionDriver extends DeviceDriver {
     // All supported sequences include their own release.
   }
 
+  override async changeApp(appId: string, activate: boolean) {
+    return this.trackResourceChange(() => super.changeApp(appId, activate));
+  }
+
   async mobileStartRecordingScreen(...args: unknown[]) {
     const options = recordingArgs('mobile: startRecordingScreen', args);
     if (this.opts.apksimWebViewRunner) {
       throw new errors.UnsupportedOperationError('Recording requires a native socket');
     }
-    if (this.process && !this.process.pid) {
-      throw new errors.UnsupportedOperationError('Activate the managed app before recording');
-    }
-    return this.recorder.start(
-      {
-        command: (line) => this.command(line),
-        window: this.opts.apksimWindow ? this.process : undefined,
-      },
-      options,
-    );
+    return this.trackResourceChange(() => {
+      // An earlier queued app change may have started or stopped the process.
+      if (this.process && !this.process.pid) {
+        throw new errors.UnsupportedOperationError('Activate the managed app before recording');
+      }
+      return this.recorder.start(
+        {
+          command: (line) => this.command(line),
+          window: this.opts.apksimWindow ? this.process : undefined,
+        },
+        options,
+      );
+    });
   }
 
   async mobileStopRecordingScreen(...args: unknown[]) {
-    return this.recorder.stop(recordingArgs('mobile: stopRecordingScreen', args));
+    return this.trackResourceChange(() => this.recorder.stop(recordingArgs('mobile: stopRecordingScreen', args)));
   }
 
   protected resetAppState() {
@@ -420,6 +439,31 @@ class SessionDriver extends DeviceDriver {
     const focusedPackage = await this.waitForActivity();
     this.packageName = appPackage ?? focusedPackage;
     await this.checkConnection();
+  }
+
+  private async trackResourceChange<T>(start: () => Promise<T>) {
+    if (this.deletion) {
+      throw new errors.NoSuchDriverError('Session is closing');
+    }
+    // A second start must not overwrite the first app handle or encoder.
+    // Only signal completion here. The caller receives the result or error.
+    const before = this.resourceChange;
+    const done = Promise.withResolvers<void>();
+    this.resourceChange = done.promise;
+    try {
+      if (before) {
+        await before;
+        if (this.deletion) {
+          throw new errors.NoSuchDriverError('Session is closing');
+        }
+      }
+      return await start();
+    } finally {
+      if (this.resourceChange === done.promise) {
+        this.resourceChange = undefined;
+      }
+      done.resolve();
+    }
   }
 
   private async checkConnection() {

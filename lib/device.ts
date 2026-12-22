@@ -133,7 +133,11 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
     const controls = new Map(
       tree.all.filter((item) => item.path.startsWith(tree.activePath + '.')).map((item) => [item.id, item]),
     );
-    const title = controls.get('android:id/alertTitle');
+    // AppCompat and Material inflate the title from the app's resources.
+    const title =
+      controls.get('android:id/alertTitle') ??
+      controls.get(tree.packageName + ':id/alertTitle') ??
+      tree.all.find((item) => item.path.startsWith(tree.activePath + '.') && item.id.endsWith(':id/alertTitle'));
     const message = controls.get('android:id/message');
     const positive = controls.get('android:id/button1');
     const negative = controls.get('android:id/button2');
