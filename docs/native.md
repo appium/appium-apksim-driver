@@ -176,8 +176,12 @@ expressions use `fontoxpath`, including `matches()` with two arguments and
 Native XPath rejects integer ranges (the `to` operator) and selectors longer
 than 16,384 UTF-16 code units. It also rejects FontoXPath extension functions
 and `function-lookup` to prevent dynamic evaluation of unchecked selectors.
-Evaluation is synchronous and has no general execution deadline. Only accept
-selectors from trusted clients.
+The driver handles simple literal comparisons and indexed lookups directly.
+General XPath and nonliteral regular expressions run in a separate process
+with a 256 MiB V8 old-space limit and a five-second deadline per evaluation.
+The first such query starts the process. It stops after 30 seconds of
+inactivity or when the session ends. A timeout or process failure returns
+an invalid selector error. A subsequent query can start a fresh process.
 
 See the [XPath comparison](comparisons.md).
 

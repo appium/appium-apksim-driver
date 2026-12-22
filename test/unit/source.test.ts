@@ -580,3 +580,21 @@ test('isolated filters preserve duplicates, empty attributes and invalid pattern
   assert.equal((await locate(tree, 'xpath', '//*[matches(@missing,"^a*$")]')).length, tree.all.length);
   await assert.rejects(locate(tree, 'xpath', '//*[matches(@text,"[")]'), {name: 'InvalidSelectorError'});
 });
+
+test('regex reuse checks the pattern and each value across fresh snapshots', async (t) => {
+  const evaluator = new XPathEvaluator();
+  t.after(() => evaluator.close());
+  async function search(texts: string[], pattern: string) {
+    const root = {class: 'Panel', children: texts.map((text, i) => ({class: 'Text', text, id: 'id' + i}))};
+    const tree = snapshot({windows: [{root}]});
+    const query = '//Text[matches(@text,"' + pattern + '")]';
+    const found = await locate(tree, 'xpath', query, undefined, evaluator);
+    return found.map((item) => item.id);
+  }
+  assert.deepEqual(await search(['a', 'b', 'a'], '^[a]$'), ['id0', 'id2']);
+  assert.deepEqual(await search(['a', 'a', 'b'], '^[a]$'), ['id0', 'id1']);
+  assert.deepEqual(await search(['b'], '^[a]$'), []);
+  assert.deepEqual(await search(['b', 'a', 'a'], '^[a]$'), ['id1', 'id2']);
+  assert.deepEqual(await search(['b', 'a', 'a'], '^[b]$'), ['id0']);
+  assert.deepEqual(await search([], '['), []);
+});

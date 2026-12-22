@@ -427,6 +427,9 @@ async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvalu
     const candidates = tree.all.filter(
       (item) => (!prefix || item.path.startsWith(prefix)) && (tag === '*' || tag === item.tag),
     );
+    if (!candidates.length && (context || (tag !== '*' && tag !== 'hierarchy'))) {
+      return [];
+    }
     const values = candidates.map((item) => xmlAttribute(item, attribute) ?? '');
     const result = await evaluator.run({selector, scoped: !!context, filter: {values, pattern}});
     const matches = result.indices.map((index) => candidates[index]);

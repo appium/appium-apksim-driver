@@ -108,7 +108,9 @@ export class XPathEvaluator {
         child.send({root: this.root === root ? undefined : root, selector, scoped, filter, timeoutMs});
       });
       // Only omit the input after a successful exchange with this process.
-      this.root = 'error' in reply ? undefined : root;
+      if (!filter) {
+        this.root = 'error' in reply ? undefined : root;
+      }
       if ('error' in reply) {
         throw new errors.InvalidSelectorError(reply.error);
       }

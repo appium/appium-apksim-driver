@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 
 import {locate, snapshot} from '../../build/lib/source.js';
-console.log('Children | Selector | Repeat (ms) | Reused input (ms) | New tree (ms)');
+import {XPathEvaluator} from '../../build/lib/xpath.js';
+
+console.log(
+  'Children | Selector | Repeat (ms) | Reused input (ms) | New tree (ms) | Other rows changed (ms) | New evaluator (ms)',
+);
 for (const count of [20, 500, 700]) {
   const windows = [
     {
@@ -26,25 +30,36 @@ for (const count of [20, 500, 700]) {
     ['xpath', '//android.widget.TextView[matches(@text,"^Row 3$")]'],
     ['xpath', '//android.widget.TextView[matches(@text,"^Row [3]$")]'],
     ['xpath', '(//android.widget.TextView)[4]'],
+    ['xpath', '//android.widget.TextView[contains(normalize-space(@text),"Row 3") and @resource-id="row3"]'],
   ]) {
     const stats = [];
-    for (const mode of ['repeat', 'dom', 'fresh']) {
+    for (const mode of ['repeat', 'dom', 'fresh', 'changed', 'cold']) {
       const samples = [];
-      for (let i = 0; i < 25; i++) {
-        const t = mode === 'fresh' ? snapshot({windows}) : tree;
+      const cold = mode === 'cold';
+      for (let i = 0; i < (cold ? 7 : 25); i++) {
+        const evaluator = cold ? new XPathEvaluator() : undefined;
+        const input = mode === 'changed' ? structuredClone(windows) : windows;
+        if (mode === 'changed') {
+          for (const [index, child] of input[0].root.children.entries()) {
+            child.text = index === 3 ? 'Row 3' : 'Row ' + index + '-' + i;
+          }
+        }
+        const t = mode === 'repeat' || mode === 'dom' ? tree : snapshot({windows: input});
         if (mode === 'dom') {
           t.lastXPath = undefined;
         }
         const start = performance.now();
-        const found = await locate(t, using, selector, scoped ? t.all[0] : undefined);
+        const found = await locate(t, using, selector, scoped ? t.all[0] : undefined, evaluator);
         const time = performance.now() - start;
+        evaluator?.close();
         assert.equal(found.length, 1);
-        if (i >= 5) {
+        assert.equal(found[0].id, 'row3');
+        if (cold || i >= 5) {
           samples.push(time);
         }
       }
       samples.sort((a, b) => a - b);
-      stats.push(((samples[9] + samples[10]) / 2).toFixed(5));
+      stats.push((cold ? samples[3] : (samples[9] + samples[10]) / 2).toFixed(5));
     }
     console.log(count, selector, ...stats);
   }

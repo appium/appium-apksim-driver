@@ -1,6 +1,4 @@
 /** Evaluate selectors in the session XPath process. */
-import {parentPort} from 'node:worker_threads';
-
 import {DOMImplementation} from '@xmldom/xmldom';
 import fontoxpath, {type IDomFacade} from 'fontoxpath';
 
@@ -110,22 +108,7 @@ function canReuseXPath(selector: string, validated?: Element) {
 
 let cached: ReturnType<typeof buildDocument> | undefined;
 
-function evaluate({root, selector, scoped, filter}: XPathRequest) {
-  if (filter) {
-    // Bind data separately from the fixed expression. Identical values match
-    // together, so recover their original positions including duplicates.
-    const matched = new Set(fontoxpath.evaluateXPathToStrings('$values?*[matches(., $pattern)]', null, null, filter));
-    const indices: number[] = [];
-    filter.values.forEach((value, index) => {
-      if (matched.has(value)) {
-        indices.push(index);
-      }
-    });
-    if (indices.length > 100_000) {
-      throw new Error('XPath returned too many results');
-    }
-    return {indices, reusable: !scoped};
-  }
+export function evaluate({root, selector, scoped}: XPathRequest) {
   const validated = validateXPath(selector);
   if (root) {
     cached = buildDocument(root);
@@ -145,11 +128,3 @@ function evaluate({root, selector, scoped, filter}: XPathRequest) {
   const indices = nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
   return {indices, reusable: !scoped && canReuseXPath(selector, validated)};
 }
-
-parentPort?.on('message', (request: XPathRequest) => {
-  try {
-    parentPort?.postMessage(evaluate(request));
-  } catch (err) {
-    parentPort?.postMessage({error: String((err as Error).message).slice(0, 1024)});
-  }
-});
