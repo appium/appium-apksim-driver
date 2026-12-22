@@ -174,7 +174,7 @@ test('matches focused package and activity, including aliases and alternatives',
     assert.equal(line, 'windows');
     return Buffer.from(JSON.stringify({focusedWindow: 1, windows: [{id: 1, title: appPackage + '/.Main'}]}));
   };
-  for (const appWaitActivity of [undefined, appPackage + '.Main', '.Other, *.Main']) {
+  for (const appWaitActivity of [undefined, appPackage + '.Main', '.Other, *.Main', 'Main']) {
     Object.assign(driver.opts, {appWaitActivity});
     assert.equal(await driver.waitForActivity(), appPackage);
   }
@@ -188,6 +188,57 @@ test('matches focused package and activity, including aliases and alternatives',
       message: /Timed out waiting.*demo\/\.Main/,
     });
   }
+});
+
+test('matches a package list against the focused window, including a different launch package', async () => {
+  const driver = new ApkSimDriver();
+  Object.assign(driver.opts, {
+    appPackage,
+    appWaitPackage: `${appPackage}, dev.other`,
+    appWaitActivity: '.Main',
+    appWaitDuration: 0,
+  });
+  let title = 'dev.other/dev.other.Main';
+  driver.command = async () => Buffer.from(JSON.stringify({windows: [{focused: true, title}]}));
+  assert.equal(await driver.waitForActivity(), 'dev.other');
+
+  driver.opts.appWaitActivity = 'Other, Main';
+  assert.equal(await driver.waitForActivity(), 'dev.other');
+  title = 'dev.other.extra/.Main';
+  await assert.rejects(driver.waitForActivity(), {name: 'TimeoutError'});
+  title = 'dev.other/dev.unrelated.Main';
+  await assert.rejects(driver.waitForActivity(), {name: 'TimeoutError'});
+});
+
+test('expands relative activities against every wait package for application ID suffix builds', async () => {
+  const driver = new ApkSimDriver();
+  Object.assign(driver.opts, {
+    appWaitPackage: 'com.example.app.debug, com.example.app',
+    appWaitDuration: 0,
+  });
+  const title = 'com.example.app.debug/com.example.app.MainActivity';
+  driver.command = async () => Buffer.from(JSON.stringify({windows: [{focused: true, title}]}));
+  for (const pattern of ['.MainActivity', 'MainActivity', 'com.example.*Activity']) {
+    driver.opts.appWaitActivity = pattern;
+    assert.equal(await driver.waitForActivity(), 'com.example.app.debug');
+  }
+  driver.opts.appWaitPackage = 'com.example.app.debug';
+  driver.opts.appWaitActivity = '.MainActivity';
+  await assert.rejects(driver.waitForActivity(), {name: 'TimeoutError'});
+});
+
+test('does not prefix a fully qualified activity with another wait package', async () => {
+  const driver = new ApkSimDriver();
+  Object.assign(driver.opts, {
+    appWaitPackage: 'com.example.app.debug, com.example.app',
+    appWaitActivity: 'com.example.app.MainActivity',
+    appWaitDuration: 0,
+  });
+  let title = 'com.example.app.debug/com.example.app.debug.com.example.app.MainActivity';
+  driver.command = async () => Buffer.from(JSON.stringify({windows: [{focused: true, title}]}));
+  await assert.rejects(driver.waitForActivity(), {name: 'TimeoutError'});
+  title = 'com.example.app.debug/com.example.app.MainActivity';
+  assert.equal(await driver.waitForActivity(), 'com.example.app.debug');
 });
 
 test('distinguishes missing and stopped packages and invalidates elements on termination', async () => {
