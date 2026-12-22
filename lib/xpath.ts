@@ -14,6 +14,7 @@ export interface XPathNode {
 /** A single document or subtree lookup. */
 export interface XPathRequest {
   root?: XPathNode;
+  changes?: [position: number, key: string, value: string][];
   filter?: {values: string[]; pattern: string};
   selector: string;
   scoped: boolean;
@@ -27,6 +28,42 @@ interface Result {
 }
 
 type Reply = Result | {error: string};
+
+// Position is the document-order offset, including the synthetic root.
+// Any structural or attribute order change requires a complete new document.
+function updates(before: XPathNode, after: XPathNode) {
+  const changes: NonNullable<XPathRequest['changes']> = [];
+  let position = 0;
+  function visit(a: XPathNode, b: XPathNode): boolean {
+    if (a.tag !== b.tag || a.index !== b.index || a.children.length !== b.children.length) {
+      return false;
+    }
+    const pos = position++;
+    const attrs = a.attrs;
+    const incoming = b.attrs;
+    const keys = Object.keys(attrs);
+    const next = Object.keys(incoming);
+    if (keys.length !== next.length) {
+      return false;
+    }
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (key !== next[i]) {
+        return false;
+      }
+      if (attrs[key] !== incoming[key]) {
+        changes.push([pos, key, incoming[key]]);
+      }
+    }
+    for (let i = 0; i < a.children.length; i++) {
+      if (!visit(a.children[i], b.children[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return visit(before, after) ? changes : undefined;
+}
 
 function startEvaluator() {
   const env = {...process.env};
@@ -105,7 +142,15 @@ export class XPathEvaluator {
     try {
       const reply = await new Promise<Reply>((resolve, reject) => {
         this.pending = {resolve, reject};
-        child.send({root: this.root === root ? undefined : root, selector, scoped, filter, timeoutMs});
+        const changes = root && this.root && root !== this.root ? updates(this.root, root) : undefined;
+        child.send({
+          changes,
+          root: changes || this.root === root ? undefined : root,
+          selector,
+          scoped,
+          filter,
+          timeoutMs,
+        });
       });
       // Only omit the input after a successful exchange with this process.
       if (!filter) {

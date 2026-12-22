@@ -598,3 +598,24 @@ test('regex reuse checks the pattern and each value across fresh snapshots', asy
   assert.deepEqual(await search(['b', 'a', 'a'], '^[b]$'), ['id0']);
   assert.deepEqual(await search([], '['), []);
 });
+
+test('DOM updates preserve positions and rebuild after structural or attribute changes', async (t) => {
+  const evaluator = new XPathEvaluator();
+  t.after(() => evaluator.close());
+  const query = '//Text[normalize-space(@text)="yes" and not(@content-desc)]';
+  async function lookup(children: View[]) {
+    const tree = snapshot({windows: [{root: {class: 'Panel', children}}]});
+    const found = await locate(tree, 'xpath', query, undefined, evaluator);
+    return found.map((item) => item.id);
+  }
+  const a = {class: 'Text', id: 'a', text: 'yes'};
+  const b = {class: 'Text', id: 'b', text: 'no'};
+  assert.deepEqual(await lookup([a, b]), ['a']);
+  assert.deepEqual(await lookup([b, a]), ['a']);
+  assert.deepEqual(await lookup([b, {...a, desc: 'hidden'}]), []);
+  assert.deepEqual(await lookup([b, a]), ['a']);
+  assert.deepEqual(await lookup([b, {...a, class: 'Other'}]), []);
+  assert.deepEqual(await lookup([a]), ['a']);
+  assert.deepEqual(await lookup([a, {...b, text: 'yes'}]), ['a', 'b']);
+  assert.deepEqual(await lookup([{class: 'Panel', children: [a]}]), ['a']);
+});

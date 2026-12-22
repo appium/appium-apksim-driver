@@ -22,7 +22,9 @@ const STABLE_XPATH_FUNCTIONS = new Set([
 function buildDocument(root: XPathNode) {
   const doc = new DOMImplementation().createDocument(null, root.tag, null);
   const records = new Map<object, number>();
+  const elements: ReturnType<typeof doc.createElement>[] = [];
   function append(item: XPathNode, node: ReturnType<typeof doc.createElement>) {
+    elements.push(node);
     const attrs = item.attrs;
     for (const key in attrs) {
       if (attrs[key] != null) {
@@ -39,7 +41,7 @@ function buildDocument(root: XPathNode) {
     }
   }
   append(root, doc.documentElement!);
-  return {doc, records};
+  return {doc, records, elements};
 }
 
 // Our hierarchy has no namespaces. Look up a named attribute directly instead
@@ -107,14 +109,21 @@ function canReuseXPath(selector: string, validated?: Element) {
 }
 
 let cached: ReturnType<typeof buildDocument> | undefined;
+// Only syntax analysis is independent of the current document and time.
+let analyzed: {selector: string; stable: boolean} | undefined;
 
-export function evaluate({root, selector, scoped}: XPathRequest) {
-  const validated = validateXPath(selector);
+export function evaluate({changes, root, selector, scoped}: XPathRequest) {
+  const validated = analyzed?.selector === selector ? undefined : validateXPath(selector);
   if (root) {
     cached = buildDocument(root);
   }
   if (!cached) {
     throw new Error('Missing XPath document');
+  }
+  if (changes) {
+    for (const [position, key, value] of changes) {
+      cached.elements[position].setAttribute(key, value);
+    }
   }
   const {doc, records} = cached;
   const nodes = fontoxpath.evaluateXPathToNodes(selector, scoped ? doc.documentElement : doc, facade);
@@ -126,5 +135,8 @@ export function evaluate({root, selector, scoped}: XPathRequest) {
     throw new Error('XPath returned too many results');
   }
   const indices = nodes.filter((n) => records.has(n)).map((n) => records.get(n)!);
-  return {indices, reusable: !scoped && canReuseXPath(selector, validated)};
+  if (!scoped && analyzed?.selector !== selector) {
+    analyzed = {selector, stable: canReuseXPath(selector, validated)};
+  }
+  return {indices, reusable: !scoped && analyzed?.stable === true};
 }
