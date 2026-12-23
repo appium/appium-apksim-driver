@@ -174,7 +174,14 @@ test('matches focused package and activity, including aliases and alternatives',
     assert.equal(line, 'windows');
     return Buffer.from(JSON.stringify({focusedWindow: 1, windows: [{id: 1, title: appPackage + '/.Main'}]}));
   };
-  for (const appWaitActivity of [undefined, appPackage + '.Main', '.Other, *.Main', 'Main']) {
+  for (const appWaitActivity of [
+    undefined,
+    appPackage + '.Main',
+    '.Other, *.Main',
+    'Main',
+    appPackage + '/.Main',
+    appPackage + '/' + appPackage + '.Main',
+  ]) {
     Object.assign(driver.opts, {appWaitActivity});
     assert.equal(await driver.waitForActivity(), appPackage);
   }
@@ -223,6 +230,8 @@ test('expands relative activities against every wait package for application ID 
     assert.equal(await driver.waitForActivity(), 'com.example.app.debug');
   }
   driver.opts.appWaitPackage = 'com.example.app.debug';
+  driver.opts.appWaitActivity = 'com.example.app.debug/com.example.app.MainActivity';
+  assert.equal(await driver.waitForActivity(), 'com.example.app.debug');
   driver.opts.appWaitActivity = '.MainActivity';
   await assert.rejects(driver.waitForActivity(), {name: 'TimeoutError'});
 });

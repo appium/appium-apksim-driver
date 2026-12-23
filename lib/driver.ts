@@ -494,7 +494,17 @@ function activityPatterns(value?: string) {
   if (value && (value.length > 4096 || /[{}]/.test(value))) {
     throw new errors.InvalidArgumentError('appWaitActivity supports up to 4096 characters and no braces');
   }
-  return value?.split(',').map((name) => name.trim());
+  return value?.split(',').flatMap((entry) => {
+    const name = entry.trim();
+    // Like appium-adb, accept package/.Activity and package/other.Activity.
+    const slash = name.indexOf('/');
+    if (slash < 0) {
+      return [name];
+    }
+    const activity = name.slice(slash + 1);
+    const pkg = name.slice(0, slash);
+    return activity.startsWith('.') ? [pkg + activity] : [activity, pkg + '.' + activity];
+  });
 }
 
 // Only '*' is a wildcard. Consume literal segments in order without glob expansion.
