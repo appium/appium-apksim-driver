@@ -17,7 +17,11 @@ if [[ "$AUTOMATION_NAME" == UiAutomator2 ]]; then
 fi
 record 0
 if [[ "$(uname)" == Darwin ]]; then
-  if xcrun swift macos/record.swift --check; then
+  recorder=$(node --input-type=module -e '
+    import {macRecorderPath} from "./build/lib/recording.js";
+    process.stdout.write(await macRecorderPath());
+  ')
+  if "$recorder" --check; then
     record 1
   else
     status=$?

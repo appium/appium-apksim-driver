@@ -151,11 +151,13 @@ const selectors: Record<string, (query: string, parent?: Element) => Node[]> = {
   'tag name': (tag, parent) => [...(parent ?? document).getElementsByTagName(tag)],
   xpath: (query, parent) => {
     const result = document.evaluate(query, parent ?? document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE);
-    const nodes = Array.from({length: result.snapshotLength}, (_, i) => result.snapshotItem(i)!);
-    if (nodes.some((node) => !(node instanceof Element))) {
-      throw new SyntaxError('Expected elements');
-    }
-    return nodes;
+    return Array.from({length: result.snapshotLength}, (_, i) => {
+      const node = result.snapshotItem(i);
+      if (!(node instanceof Element)) {
+        throw new SyntaxError('Expected elements');
+      }
+      return node;
+    });
   },
 };
 
@@ -269,7 +271,10 @@ export const webCommands = {
     e.focus();
     // Bypass per-element value trackers so controlled inputs see a real change.
     const prototype = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
+    const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
+    if (!setter) {
+      return false;
+    }
     setter.call(e, text === null ? '' : e.value + text);
     e.dispatchEvent(new Event('input', {bubbles: true}));
     e.dispatchEvent(new Event('change', {bubbles: true}));
@@ -363,6 +368,7 @@ function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxR
   const page = document as Document & {__apksimRead?: (id: string) => unknown};
   delete page.__apksimRead;
   try {
+    /* oxlint-disable-next-line typescript/no-implied-eval -- WebDriver Execute Script runs in the page context. */
     const value = Function(script).apply(window, args.map(unwrap));
     const then = value?.then;
     if (typeof then !== 'function') {
