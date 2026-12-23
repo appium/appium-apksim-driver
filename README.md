@@ -60,6 +60,10 @@ npx --no-install appium driver install --source=local "$PWD"
 npx --no-install appium driver list --installed
 ```
 
+You do not need to set `ANDROID_CLI_APKSIM=1` when starting Appium.
+The driver sets it automatically for Android CLI child processes. Set it
+when running `android apksim` directly, as in the version check above.
+
 Check that the list includes `apksim`. Choose [managed launch](#managed-sessions)
 for automated tests or [attach](#attach-to-a-running-app) to keep an app running.
 Run the server command in the same shell. If you open another shell, set
