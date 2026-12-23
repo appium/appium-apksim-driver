@@ -49,13 +49,11 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
   }
 
   async waitForWindow() {
-    const timeout = 5000;
     const ready = windowProbe(
       () => this.command('dump-views'),
       (dump) => !!focusedWindow(JSON.parse(dump.toString()))?.root,
-      timeout,
     );
-    if (await poll(ready, timeout, 50)) {
+    if (await poll(ready, 5000, 50)) {
       return;
     }
     throw new errors.UnknownError('No focused window after configuration change');

@@ -240,37 +240,22 @@ test('configuration waits ignore background roots until the focused window has a
   assert.equal(reads, 3);
 });
 
-test('window probes back off only for repeated identical misses and resume on change', async () => {
-  const replies = [...Array<string>(10).fill('a'), 'b', 'ready'];
+test('window probes read every time but only parse changed dumps', async () => {
+  let reads = 0;
   const checked: string[] = [];
   const probe = windowProbe(
-    async () => Buffer.from(replies.shift() ?? assert.fail('unexpected probe')),
+    async () => Buffer.from(++reads === 11 ? 'ready' : 'waiting'),
     (dump) => {
       checked.push(dump.toString());
       return dump.toString() === 'ready';
     },
-    5000,
-  );
-  for (let i = 0; i < 11; i++) {
-    assert.equal(await probe(), false);
-  }
-  assert.equal(replies.length, 2);
-  assert.equal(await probe(), false);
-  assert.equal(await probe(), true);
-  assert.deepEqual(checked, ['a', 'b', 'ready']);
-});
-
-test('window probes still check the final response at expiry', async () => {
-  let reads = 0;
-  const probe = windowProbe(
-    async () => Buffer.from(++reads === 11 ? 'ready' : 'waiting'),
-    (dump) => dump.toString() === 'ready',
-    0,
   );
   for (let i = 0; i < 10; i++) {
     assert.equal(await probe(), false);
   }
   assert.equal(await probe(), true);
+  assert.equal(reads, 11);
+  assert.deepEqual(checked, ['waiting', 'ready']);
 });
 
 test('switching back to native does not require the closed app to answer', async () => {

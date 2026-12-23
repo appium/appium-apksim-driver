@@ -92,9 +92,9 @@ Both modes use the process handle for final cleanup.
 
 Native launch and configuration waits require a view root. Configuration
 changes also require that root to belong to the focused window. During a
-wait, the driver skips parsing unchanged dumps. After ten identical misses
-it checks every other poll until the dump changes, with a final check at
-the deadline. This does not affect element lookups.
+wait, the driver requests a fresh dump on every poll and skips parsing if
+its bytes match the previous unsuccessful response. The polling intervals
+remain 40 ms for native launch and 50 ms for configuration changes.
 
 ### Attaching and disconnecting
 

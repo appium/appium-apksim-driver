@@ -341,7 +341,7 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
   }
 
   try {
-    const ready = runnerReady ?? windowProbe(() => readLaunchDump(path), hasViewRoot, LAUNCH_TIMEOUT_MS);
+    const ready = runnerReady ?? windowProbe(() => readLaunchDump(path), hasViewRoot);
     const state = await poll(
       async () => {
         if (!run.process.isRunning) {
