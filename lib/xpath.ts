@@ -28,15 +28,11 @@ interface Result {
 type Reply = Result | {error: string};
 
 function startEvaluator() {
-  const env = {...process.env};
-  for (const key of Object.keys(env)) {
-    if (key.toUpperCase() === 'NODE_OPTIONS') {
-      delete env[key];
-    }
-  }
+  // The evaluator never invokes a CLI or needs the app's environment.
+  const {SystemRoot, LANG, LC_ALL, LC_CTYPE, TZ} = process.env;
   return fork(new URL('./xpath-process.js', import.meta.url), [], {
     execArgv: ['--max-old-space-size=256'],
-    env,
+    env: {SystemRoot, LANG, LC_ALL, LC_CTYPE, TZ},
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
 }

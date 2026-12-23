@@ -267,6 +267,46 @@ async function hasViewRoot(path: string) {
   return windows.some((window: {root?: object}) => window.root);
 }
 
+// @appium/apksim merges string overrides onto process.env. Clear other
+// values on each launch, including restarts, without mutating the server.
+const launchEnvironment = new Set([
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'TMPDIR',
+  'TMP',
+  'TEMP',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'TZ',
+  'JAVA_HOME',
+  'ANDROID_HOME',
+  'ANDROID_SDK_ROOT',
+  'ANDROID_USER_HOME',
+  'ANDROID_AVD_HOME',
+  'ANDROID_SDK_HOME',
+  'XDG_RUNTIME_DIR',
+  'XDG_CACHE_HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_HOME',
+  'DISPLAY',
+  'XAUTHORITY',
+  'WAYLAND_DISPLAY',
+]);
+
+function managedEnvironment(overrides: StartAppOptions['env']) {
+  const env = Object.fromEntries(
+    Object.keys(process.env).map((key) => [
+      key,
+      launchEnvironment.has(process.platform === 'win32' ? key.toUpperCase() : key) ? (process.env[key] ?? '') : '',
+    ]),
+  );
+  return {...env, ...overrides};
+}
+
 async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions, runnerReady?: () => boolean) {
   await ensureStopped(path);
   let diagnostic = '';
@@ -274,14 +314,15 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
     diagnostic = (diagnostic + line + '\n').slice(-1000);
   };
   const command = runnerReady ? 'instrument' : 'run';
+  const env = managedEnvironment(options.env);
   const run = runnerReady
     ? await sim.startInstrumentation({
         component: WEBVIEW_RUNNER,
         extras: {appPackage: options.appPackage!},
-        env: options.env,
+        env,
         onStderrLine,
       })
-    : await sim.startApp({...options, onStderrLine});
+    : await sim.startApp({...options, env, onStderrLine});
 
   async function stopApp() {
     if (run.process.isRunning) {
