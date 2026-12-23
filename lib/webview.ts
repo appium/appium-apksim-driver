@@ -100,7 +100,10 @@ export async function openBridge(warn: (message: string) => void) {
   };
 }
 
-/** Poll the same WebView for a returned Promise without replaying the script. */
+/**
+ * Poll the same WebView for a returned Promise without replaying the script.
+ * @internal
+ */
 export async function runWebScript(
   body: string,
   args: unknown[],

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 
 import {locate, snapshot} from '../../build/lib/source.js';
+import {XPathEvaluator} from '../../build/lib/xpath.js';
+
+const evaluator = new XPathEvaluator();
 console.log('Children | Selector | Repeat (ms) | Reused input (ms) | New tree (ms)');
 for (const count of [20, 500, 700]) {
   const windows = [
@@ -34,7 +37,7 @@ for (const count of [20, 500, 700]) {
           t.lastXPath = undefined;
         }
         const start = performance.now();
-        const found = await locate(t, using, selector, scoped ? t.all[0] : undefined);
+        const found = await locate(t, using, selector, scoped ? t.all[0] : undefined, evaluator);
         const time = performance.now() - start;
         assert.equal(found.length, 1);
         if (i >= 5) {
@@ -47,3 +50,4 @@ for (const count of [20, 500, 700]) {
     console.log(count, selector, ...stats);
   }
 }
+evaluator.close();

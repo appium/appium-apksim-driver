@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
 import type {ChildProcess} from 'node:child_process';
-import {test} from 'node:test';
+import {after, test} from 'node:test';
 import {setImmediate} from 'node:timers/promises';
 
 import {DOMParser} from '@xmldom/xmldom';
 import fontoxpath from 'fontoxpath';
 
 import {ApkSimDriver} from '../../lib/driver.js';
-import {locate, snapshot, type View} from '../../lib/source.js';
+import {locate as locateInTree, snapshot, type Item, type Tree, type View} from '../../lib/source.js';
 import {XPathEvaluator} from '../../lib/xpath.js';
+
+const standalone = new XPathEvaluator();
+after(() => standalone.close());
+
+function locate(tree: Tree, strategy: string, selector: string, context?: Item, evaluator = standalone) {
+  return locateInTree(tree, strategy, selector, context, evaluator);
+}
 
 function xpathChild(evaluator: XPathEvaluator) {
   return (evaluator as unknown as {child?: ChildProcess}).child;

@@ -28,21 +28,22 @@ async function prepare(Driver) {
   const command = driver.command.bind(driver);
   let result;
   driver.command = async (line) => {
+    if (line.startsWith('input swipe ')) {
+      result.swipe = line;
+      return Buffer.alloc(0);
+    }
     assert.equal(line, 'dump-views');
     const dump = await command(line);
     result.reads++;
     result.bytes += dump.length;
     return dump;
   };
-  driver.gestures.touch = async (touch) => {
-    result.touch = touch;
-  };
   return async () => {
     result = {reads: 0, bytes: 0};
     const start = performance.now();
     await driver.performActions(swipe);
     result.ms = performance.now() - start;
-    assert.ok(result.touch);
+    assert.ok(result.swipe);
     return result;
   };
 }
@@ -52,7 +53,7 @@ const after = await prepare(ApkSimDriver);
 const samples = {before: [], after: []};
 for (let i = 0; i < 36; i++) {
   const pair = i % 2 ? {before: await before(), after: await after()} : {after: await after(), before: await before()};
-  assert.deepEqual(pair.before.touch, pair.after.touch);
+  assert.equal(pair.before.swipe, pair.after.swipe);
   if (i < 6) {
     continue;
   }

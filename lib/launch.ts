@@ -52,7 +52,10 @@ export interface LaunchOptions {
   noReset?: boolean;
 }
 
-/** Translate launch capabilities into Android CLI app options. */
+/**
+ * Translate launch capabilities into Android CLI app options.
+ * @internal
+ */
 export function appOptions(opts: LaunchOptions): StartAppOptions {
   const {app, appPackage, appActivity, apksimProfile, apksimSensorPose} = opts;
   if (opts.autoLaunch === false && !appPackage) {
@@ -159,7 +162,10 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
   }
 }
 
-/** Describe why a managed process failed to become ready. */
+/**
+ * Describe why a managed process failed to become ready.
+ * @internal
+ */
 export async function launchFailure(
   run: ApkSimRun,
   command: 'instrument' | 'run',
