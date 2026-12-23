@@ -326,7 +326,12 @@ Deleting the session discards any pending recording. There is no audio or Androi
   read-only X11 socket directory. Use headless mode there.
 - **macOS window** requires macOS 15+, Xcode command line tools, a graphical
   login and [Screen Recording permission](https://support.apple.com/guide/mac-help/control-access-to-screen-and-system-audio-recording-mchld6aa7d23/mac).
-  [The Swift helper](../macos/record.swift) selects exactly one visible
+  The first window recording compiles [the Swift helper](../macos/record.swift)
+  with `xcrun swiftc` before the 30-second first-frame wait. Compilation has a
+  separate 120-second timeout. Sessions and server restarts reuse the binary
+  in `~/Library/Caches/appium-apksim-driver` for the same architecture and
+  Swift source hash. Deleting the cache forces a rebuild.
+  The helper selects exactly one visible
   layer-zero window belonging to the launcher or its descendants. Missing
   permission or an ambiguous match fails the command. It never captures
   the desktop. [ScreenCaptureKit](https://developer.apple.com/videos/play/wwdc2024/10088/)

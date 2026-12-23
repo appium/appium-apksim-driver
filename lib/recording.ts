@@ -7,9 +7,10 @@
  * @module recording
  */
 import {execFile, spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdtemp, readFile, stat} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, stat} from 'node:fs/promises';
+import {homedir, tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
@@ -172,6 +173,59 @@ export class ScreenRecorder {
   }
 }
 
+/**
+ * Resolve the same compiled helper for window capture and the CI permission check.
+ * @internal
+ */
+export async function macRecorderPath() {
+  const source = fileURLToPath(new URL('../../macos/record.swift', import.meta.url));
+  const hash = createHash('sha256')
+    .update(await readFile(source))
+    .digest('hex');
+  const cache = join(homedir(), 'Library', 'Caches', 'appium-apksim-driver');
+  const binary = join(cache, `record-${process.arch}-${hash}`);
+  const pending = recorderBuilds.get(binary);
+  if (pending) {
+    return await pending;
+  }
+  const build = prepareRecorder(source, cache, binary);
+  recorderBuilds.set(binary, build);
+  try {
+    return await build;
+  } finally {
+    recorderBuilds.delete(binary);
+  }
+}
+
+const recorderBuilds = new Map<string, Promise<string>>();
+
+async function prepareRecorder(source: string, cache: string, binary: string) {
+  await mkdir(cache, {recursive: true, mode: 0o700});
+  const dir = await lstat(cache);
+  if (!dir.isDirectory() || dir.uid !== process.getuid?.() || (dir.mode & 0o077) !== 0) {
+    throw new errors.UnknownError('Expected a private recorder cache directory: ' + cache);
+  }
+  const cached = await lstat(binary).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'ENOENT') {
+      throw err;
+    }
+  });
+  if (cached?.isFile() && cached.uid === dir.uid && (cached.mode & 0o777) === 0o700) {
+    return binary;
+  }
+  // Other Appium processes may be compiling at the same time. Only publish a complete executable.
+  const stage = await mkdtemp(join(cache, 'build-'));
+  try {
+    const output = join(stage, 'record');
+    await promisify(execFile)('xcrun', ['swiftc', source, '-o', output], {timeout: 120_000});
+    await chmod(output, 0o700);
+    await rename(output, binary);
+    return binary;
+  } finally {
+    await rm(stage, {recursive: true, force: true});
+  }
+}
+
 async function result(path: string, options: RecordingOptions) {
   const {remotePath, user, pass, method, headers, fileFieldName, formFields} = options;
   if (!remotePath) {
@@ -247,17 +301,11 @@ async function startFfmpeg({window, command}: Source, path: string, config: Reco
 
 async function spawnEncoder(source: Source, path: string, config: RecordingConfig) {
   const {window} = source;
-  const mac = window && process.platform === 'darwin';
-  return mac
-    ? spawn('xcrun', [
-        'swift',
-        fileURLToPath(new URL('../../macos/record.swift', import.meta.url)),
-        await windowOwners(window.pid!),
-        path,
-        config.size ?? '',
-        String(WINDOW_FPS),
-      ])
-    : await startFfmpeg(source, path, config);
+  if (window && process.platform === 'darwin') {
+    const binary = await macRecorderPath();
+    return spawn(binary, [await windowOwners(window.pid!), path, config.size ?? '', String(WINDOW_FPS)]);
+  }
+  return await startFfmpeg(source, path, config);
 }
 
 async function capture(

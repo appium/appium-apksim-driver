@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {existsSync} from 'node:fs';
-import {truncate, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, readdir, rm, truncate, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
-import {dirname} from 'node:path';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
 import {test} from 'node:test';
 
 import {errors} from 'appium/driver.js';
 
 import {RECORDING_MAX_INLINE_BYTES} from '../../lib/constants.js';
-import {ScreenRecorder} from '../../lib/recording.js';
+import {macRecorderPath, ScreenRecorder} from '../../lib/recording.js';
 
 const headless = {command: async () => Buffer.alloc(0)};
 test('a failed replacement leaves the previous clip retrievable', async () => {
@@ -139,3 +140,55 @@ test('oversized clips remain available after stop and replacement refuse Base64'
   await writeFile(file, 'clip');
   assert.equal(await recorder.stop(), Buffer.from('clip').toString('base64'));
 });
+
+test(
+  'macOS recorder shares compilation, retries failures and reuses the published binary',
+  {
+    skip: process.platform === 'win32',
+  },
+  async (t) => {
+    const home = await mkdtemp(join(tmpdir(), 'recorder-test-'));
+    const {HOME, PATH} = process.env;
+    t.after(async () => {
+      for (const [key, value] of Object.entries({HOME, PATH})) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+      await rm(home, {recursive: true, force: true});
+    });
+    process.env.HOME = home;
+    process.env.PATH = home + ':' + PATH;
+    const cache = join(home, 'Library', 'Caches', 'appium-apksim-driver');
+    await writeFile(
+      join(home, 'xcrun'),
+      `#!/bin/sh
+set -eu
+test "$1" = swiftc
+test "$3" = -o
+echo build >> "$HOME/log"
+echo partial > "$4"
+if [ ! -f "$HOME/retry" ]; then
+  touch "$HOME/retry"
+  exit 1
+fi
+echo complete > "$4"
+chmod 700 "$4"
+`,
+      {mode: 0o755},
+    );
+
+    await assert.rejects(macRecorderPath(), /swiftc/);
+    assert.deepEqual(await readdir(cache), []);
+    const [first, second] = await Promise.all([macRecorderPath(), macRecorderPath()]);
+    assert.equal(first, second);
+    assert.equal(await readFile(first, 'utf8'), 'complete\n');
+    assert.equal(await macRecorderPath(), first);
+    assert.equal(await readFile(join(home, 'log'), 'utf8'), 'build\nbuild\n');
+    await rm(first);
+    assert.equal(await macRecorderPath(), first);
+    assert.equal(await readFile(join(home, 'log'), 'utf8'), 'build\nbuild\nbuild\n');
+  },
+);
