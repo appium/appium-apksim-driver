@@ -303,7 +303,12 @@ async function spawnEncoder(source: Source, path: string, config: RecordingConfi
   const {window} = source;
   if (window && process.platform === 'darwin') {
     const binary = await macRecorderPath();
-    return spawn(binary, [await windowOwners(window.pid!), path, config.size ?? '', String(WINDOW_FPS)]);
+    // The managed app may have stopped while Swift was compiling.
+    const {pid} = window;
+    if (!pid) {
+      throw new errors.UnsupportedOperationError('Recording requires a running ApkSim window');
+    }
+    return spawn(binary, [await windowOwners(pid), path, config.size ?? '', String(WINDOW_FPS)]);
   }
   return await startFfmpeg(source, path, config);
 }

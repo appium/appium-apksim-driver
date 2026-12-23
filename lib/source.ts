@@ -31,6 +31,25 @@ export interface View {
   id?: string;
   resourceId?: string;
   testTag?: string;
+  selectionStart?: number;
+  selectionEnd?: number;
+  checkable?: boolean;
+  checked?: boolean;
+  clickable?: boolean;
+  enabled?: boolean;
+  focusable?: boolean;
+  focused?: boolean;
+  longClickable?: boolean;
+  password?: boolean;
+  scrollable?: boolean;
+  selected?: boolean;
+  accessibilityFocused?: boolean;
+  importantForAccessibility?: boolean;
+  screenReaderFocusable?: boolean;
+  contentInvalid?: boolean;
+  inputType?: number;
+  hint?: string;
+  error?: string;
   [field: string]: unknown;
 }
 interface WindowDump {
@@ -273,7 +292,7 @@ function visibleText(view: View) {
   return view.password ? '' : (view.text ?? '');
 }
 
-function attributes(item: Root | Item): Record<string, unknown> {
+function attributes(item: Root | Item): Record<string, string | number | boolean | undefined> {
   if (!('view' in item)) {
     const {width, height, rotation} = item.display ?? {};
     return {

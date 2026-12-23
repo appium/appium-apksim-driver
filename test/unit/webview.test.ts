@@ -58,6 +58,21 @@ test('serialized WebView attributes distinguish presence, absence and ordinary s
   assert.equal(result, 'true|||');
 });
 
+test('serialized WebView input skips events when the native setter is unavailable', () => {
+  const {context} = page();
+  const result = runInContext(
+    `
+    const write = (${webCommands.value.toString()});
+    class HTMLInputElement extends HTMLElement {}
+    class HTMLTextAreaElement extends HTMLElement {}
+    const input = Object.assign(new HTMLInputElement(), {matches: () => true, focus() {}});
+    write(input, 'text')
+  `,
+    context,
+  );
+  assert.equal(result, false);
+});
+
 test('serialized option clicks select, toggle, and respect disabled options', () => {
   const {context} = page();
   const result = runInContext(

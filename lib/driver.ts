@@ -52,7 +52,7 @@ class SessionDriver extends DeviceDriver {
       if (typeof value !== 'boolean') {
         throw new errors.InvalidArgumentError('Expected boolean enableMultiWindows');
       }
-      this.lastDump = undefined;
+      this.treeCache = undefined;
     }
   });
 
@@ -104,13 +104,12 @@ class SessionDriver extends DeviceDriver {
   async tree(): Promise<Tree> {
     // Always query the simulator. Reuse parsing only for byte-identical snapshots.
     const dump = await this.command('dump-views');
-    if (this.lastDump?.equals(dump)) {
-      return this.lastTree!;
+    if (this.treeCache?.dump.equals(dump)) {
+      return this.treeCache.tree;
     }
     const tree = snapshot(JSON.parse(dump.toString()), this.settings.getSettings().enableMultiWindows);
-    this.lastDump = dump;
     this.packageName ??= tree.packageName;
-    this.lastTree = tree;
+    this.treeCache = {dump, tree};
     return tree;
   }
 
@@ -249,7 +248,10 @@ class SessionDriver extends DeviceDriver {
 
   async getCurrentPackage() {
     if (this.opts.apksimWebViewRunner) {
-      return this.packageName!;
+      if (!this.packageName) {
+        throw new errors.NoSuchDriverError('WebView runner has no active package');
+      }
+      return this.packageName;
     }
     return (await this.windowInfo()).packageName;
   }
@@ -353,8 +355,7 @@ class SessionDriver extends DeviceDriver {
   private xpath = new XPathEvaluator();
   private readonly elements = new ElementRegistry();
   private readonly gestures = new Gestures(this, this.elements);
-  private lastDump?: Buffer;
-  private lastTree?: Tree;
+  private treeCache?: {dump: Buffer; tree: Tree};
 
   private async releaseSession(id?: string) {
     this.xpath.close();
@@ -392,8 +393,7 @@ class SessionDriver extends DeviceDriver {
   protected resetAppState() {
     this.closeControl();
     this.elements.reset();
-    this.lastDump = undefined;
-    this.lastTree = undefined;
+    this.treeCache = undefined;
     this.lastLogLines = undefined;
     this.context = NATIVE_CONTEXT;
     this.locatorStrategies = NATIVE_STRATEGIES;

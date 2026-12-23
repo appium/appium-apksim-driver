@@ -232,7 +232,7 @@ async function manageApp(opts: LaunchOptions, target: StartAppOptions, resources
     if (target.app) {
       await sim.install(target.app);
     }
-    if (!(await isInstalled(opts.appPackage!))) {
+    if (!opts.appPackage || !(await isInstalled(opts.appPackage))) {
       throw new ApkSimArgumentError('Package is not installed: ' + opts.appPackage);
     }
   } else {
@@ -342,14 +342,20 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
   };
   const command = runnerReady ? 'instrument' : 'run';
   const env = managedEnvironment(options.env);
-  const run = runnerReady
-    ? await sim.startInstrumentation({
-        component: WEBVIEW_RUNNER,
-        extras: {appPackage: options.appPackage!},
-        env,
-        onStderrLine,
-      })
-    : await sim.startApp({...options, env, onStderrLine});
+  let run: ApkSimRun;
+  if (runnerReady) {
+    if (!options.appPackage) {
+      throw new ApkSimArgumentError('WebView runner requires an installed appPackage');
+    }
+    run = await sim.startInstrumentation({
+      component: WEBVIEW_RUNNER,
+      extras: {appPackage: options.appPackage},
+      env,
+      onStderrLine,
+    });
+  } else {
+    run = await sim.startApp({...options, env, onStderrLine});
+  }
 
   async function stopApp() {
     if (run.process.isRunning) {

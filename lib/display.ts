@@ -83,9 +83,12 @@ function displayAuthorizer(auth: string) {
   const cookie = randomBytes(16).toString('hex');
   // Xvfb loads the cookie before it reports its allocated display.
   const authorize = async (display: string) => {
-    const child = execFile('xauth', ['-q', '-f', auth, 'source', '-'], {timeout: RECORDING_STOP_MS});
-    child.stdin!.on('error', () => {});
-    child.stdin!.end('add ' + display + ' . ' + cookie + '\n');
+    const child = spawn('xauth', ['-q', '-f', auth, 'source', '-'], {
+      timeout: RECORDING_STOP_MS,
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end('add ' + display + ' . ' + cookie + '\n');
     const [code] = await once(child, 'exit');
     if (code !== 0) {
       throw new errors.UnknownError('Cannot set X11 credentials');
