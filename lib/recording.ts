@@ -22,6 +22,7 @@ import {
   HEADLESS_FPS,
   WINDOW_FPS,
   RECORDING_DEFAULT_SECONDS,
+  RECORDING_MAX_INLINE_BYTES,
   RECORDING_MAX_SECONDS,
   RECORDING_READY_MS,
   RECORDING_STOP_MS,
@@ -83,7 +84,7 @@ async function result(path: string, options: RecordingOptions) {
   const {remotePath, user, pass, method, headers, fileFieldName, formFields} = options;
   if (!remotePath) {
     // Bound the finalized file before allocating the Base64 and JSON response.
-    if ((await stat(path)).size > 64 * 1024 * 1024) {
+    if ((await stat(path)).size > RECORDING_MAX_INLINE_BYTES) {
       throw new errors.InvalidArgumentError(
         'Recording exceeds 64 MiB. Retry stopRecordingScreen with remotePath or discard the clip with forceRestart.',
       );

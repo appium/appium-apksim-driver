@@ -8,6 +8,7 @@ import {test} from 'node:test';
 
 import {errors} from 'appium/driver.js';
 
+import {RECORDING_MAX_INLINE_BYTES} from '../../lib/constants.js';
 import {ScreenRecorder} from '../../lib/recording.js';
 
 const headless = {command: async () => Buffer.alloc(0)};
@@ -127,7 +128,7 @@ test('oversized clips remain available after stop and replacement refuse Base64'
   const recorder = new ScreenRecorder(assert.fail, async (_, path) => {
     file = path;
     await writeFile(path, '');
-    await truncate(path, 64 * 1024 * 1024 + 1);
+    await truncate(path, RECORDING_MAX_INLINE_BYTES + 1);
     return async () => {};
   });
   t.after(() => recorder.discard());
