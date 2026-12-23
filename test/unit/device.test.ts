@@ -32,8 +32,8 @@ test('IME hide uses Escape only while requested and never sends Back', async () 
   setTimeout(() => {
     ime.imeRequestedVisible = false;
   }, 5);
-  await hide;
-  await driver.hideKeyboard();
+  assert.equal(await hide, true);
+  assert.equal(await driver.hideKeyboard(), false);
   assert.deepEqual(
     commands.filter((line) => line !== 'input ime'),
     ['input key ESCAPE'],
@@ -46,7 +46,7 @@ for (const hidesOnTab of [true, false]) {
     driver.isKeyboardShown = async () => !hidesOnTab || !commands.includes('input key TAB');
     const hide = driver.execute('mobile: hideKeyboard');
     if (hidesOnTab) {
-      await hide;
+      assert.equal(await hide, true);
     } else {
       await assert.rejects(hide, {name: 'UnsupportedOperationError'});
     }
@@ -468,7 +468,7 @@ for (const command of ['activateApp', 'terminateApp', 'queryAppState', 'isAppIns
 test('mobile keyboard commands use the current IME', async () => {
   const {driver, commands} = simulator();
   assert.equal(await driver.execute('mobile: isKeyboardShown'), false);
-  await driver.execute('mobile: hideKeyboard');
+  assert.equal(await driver.execute('mobile: hideKeyboard'), false);
   assert.deepEqual(commands, ['input ime', 'input ime']);
 });
 

@@ -112,14 +112,14 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
 
   async hideKeyboard() {
     if (!(await this.isKeyboardShown())) {
-      return;
+      return false;
     }
     // Compose may ignore Escape. Tab can move focus, so only use it if the
     // IME stays visible. Back can finish the activity on ApkSim.
     for (const key of ['ESCAPE', 'TAB']) {
       await this.command('input key ' + key);
       if (await poll(async () => !(await this.isKeyboardShown()), KEYBOARD_HIDE_TIMEOUT_MS, POLL_INTERVAL_MS)) {
-        return;
+        return true;
       }
     }
     throw new errors.UnsupportedOperationError('The keyboard is still visible after Escape and Tab');

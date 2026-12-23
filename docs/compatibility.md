@@ -118,6 +118,17 @@ contract. Missing IDs and descriptions are omitted so XPath presence tests
 work. Empty text is preserved. The WebDriver attribute endpoint still returns
 the string "null" for missing IDs and descriptions.
 
+### Optional native attributes
+
+When `dump-views` provides the values, page source and XPath expose
+`a11y-focused` and `a11y-important` alongside the existing
+`accessibility-focused` and `important-for-accessibility` names.
+`getAttribute` also accepts `accessibilityFocused`, `importantForAccessibility`,
+`inputType`, `contentInvalid` and `errorText` for `a11y-focused`,
+`a11y-important`, `input-type`, `content-invalid` and `error`, respectively.
+Missing values are omitted from XML and return the string `"null"` from
+`getAttribute`.
+
 ## Pinch gestures
 
 ApkSim exposes `input pinch CX CY R1 R2 MS`. It controls the distance of two

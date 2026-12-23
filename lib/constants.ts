@@ -36,7 +36,6 @@ export const WEBVIEW_REPLY_GRACE_MS = 1000;
 export const WEBVIEW_SCRIPT_TIMEOUT_MS = 30000;
 export const WEBVIEW_PROTOCOL_VERSION = '2';
 export const WEBVIEW_HANDSHAKE_TIMEOUT_MS = 3000;
-export const CLI_TIMEOUT_MS = 30000;
 export const LAUNCH_TIMEOUT_MS = 45000;
 export const LAUNCH_COMMAND_TIMEOUT_MS = 1500;
 export const DEFAULT_APP_WAIT_MS = 20000;
@@ -131,7 +130,10 @@ export const ATTRIBUTE_ALIASES = new Map([
   ['resourceid', 'resource-id'],
   ['longclickable', 'long-clickable'],
   ['importantforaccessibility', 'important-for-accessibility'],
-  ['a11y-important', 'important-for-accessibility'],
+  ['accessibilityfocused', 'a11y-focused'],
+  ['inputtype', 'input-type'],
+  ['contentinvalid', 'content-invalid'],
+  ['errortext', 'error'],
   ['screenreaderfocusable', 'screen-reader-focusable'],
 ]);
 

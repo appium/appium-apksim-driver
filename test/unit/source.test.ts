@@ -100,6 +100,44 @@ function fixture() {
   return {driver, row, list, root, find};
 }
 
+test('optional native attributes support UiAutomator2 names and preserve existing XPath selectors', async (t) => {
+  const {driver, row, find} = fixture();
+  t.after(() => driver.deleteSession());
+  const entry = await find('entry');
+  const aliases = {
+    accessibilityFocused: 'false',
+    importantForAccessibility: 'true',
+    inputType: '0',
+    contentInvalid: 'true',
+    errorText: 'Invalid date',
+  };
+  for (const name of Object.keys(aliases)) {
+    assert.equal(await driver.getAttribute(name, entry), 'null', name);
+  }
+  assert.doesNotMatch(await driver.getPageSource(), /a11y-(focused|important)=/);
+  Object.assign(row, {
+    accessibilityFocused: false,
+    importantForAccessibility: true,
+    inputType: 0,
+    contentInvalid: true,
+    error: 'Invalid date',
+  });
+  for (const [name, value] of Object.entries(aliases)) {
+    assert.equal(await driver.getAttribute(name, entry), value, name);
+  }
+  const xml = await driver.getPageSource();
+  for (const [name, value] of Object.entries({
+    'a11y-focused': 'false',
+    'a11y-important': 'true',
+    'accessibility-focused': 'false',
+    'important-for-accessibility': 'true',
+  })) {
+    assert.ok(xml.includes(`${name}="${value}"`), name);
+    assert.equal(await driver.getAttribute(name, entry), value, name);
+    assert.equal((await driver.findElOrEls('xpath', `//*[@${name}="${value}"]`, true)).length, 1, name);
+  }
+});
+
 test('source, attributes and XPath agree on the visible subtree', async () => {
   const {driver, find, row, list} = fixture();
   const xml = await driver.getPageSource();

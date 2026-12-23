@@ -9,6 +9,15 @@ import {errors} from 'appium/driver.js';
 
 import {launch, launchFailure} from '../../lib/launch.js';
 
+test('managed launches use the simulator CLI default timeout', async (t) => {
+  const stop = new Error('stop before running the CLI');
+  const create = t.mock.method(ApkSim, 'create', async () => {
+    throw stop;
+  });
+  await assert.rejects(launch({apksimInstance: 'demo', appPackage: 'demo'}), stop);
+  assert.equal(create.mock.calls[0].arguments[0]?.execTimeout, undefined);
+});
+
 test('reports unsupported hosts through @appium/apksim', async (t) => {
   // Exercise the real host check on Windows. Simulate an unsupported host elsewhere.
   if (process.platform !== 'win32') {
