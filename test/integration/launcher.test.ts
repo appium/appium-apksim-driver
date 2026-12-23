@@ -43,6 +43,10 @@ for (const runner of [false, true]) {
     },
     async (t) => {
       const dir = await mkdtemp(join(tmpdir(), 'launcher-'));
+      process.env.APKSIM_TEST_PRIVATE = 'server-only';
+      t.after(() => {
+        delete process.env.APKSIM_TEST_PRIVATE;
+      });
       const original = process.env.ANDROID_CLI;
       t.after(async () => {
         if (original === undefined) {
@@ -63,6 +67,7 @@ if (process.argv.includes('help')) {
   console.log('am instrument');
   process.exit(0);
 }
+if (process.env.APKSIM_TEST_PRIVATE || !process.env.PATH) process.exit(2);
 const {spawn} = require('node:child_process');
 if (process.argv.includes('instrument')) {
   const token = process.env.APKSIM_WEB_TOKEN;
@@ -122,5 +127,34 @@ for (const running of [true, false]) {
             cause: cleanup,
           },
     );
+  });
+}
+
+for (const runner of [false, true]) {
+  test('filters the managed environment, instrumentation=' + runner, async (t) => {
+    const check = async ({env}: {env: Record<string, string>}) => {
+      assert.equal(env.APKSIM_TEST_PRIVATE, '');
+      assert.equal(env.ANDROID_TEST_PRIVATE, '');
+      assert.equal(env.APKSIM_WEB_TOKEN, 'explicit');
+      assert.equal(env.PATH ?? env.Path, process.env.PATH);
+      throw new Error('environment checked');
+    };
+    t.mock.method(ApkSim, 'create', async () => ({startApp: check, startInstrumentation: check}));
+    process.env.APKSIM_TEST_PRIVATE = 'server-only';
+    process.env.ANDROID_TEST_PRIVATE = 'server-only';
+    try {
+      await assert.rejects(
+        launch(
+          {apksimInstance: 'env-check', appPackage: 'demo', apksimWebViewRunner: runner},
+          {APKSIM_WEB_TOKEN: 'explicit'},
+          runner ? () => true : undefined,
+        ),
+        /environment checked/,
+      );
+      assert.equal(process.env.APKSIM_TEST_PRIVATE, 'server-only');
+    } finally {
+      delete process.env.APKSIM_TEST_PRIVATE;
+      delete process.env.ANDROID_TEST_PRIVATE;
+    }
   });
 }

@@ -76,6 +76,14 @@ In a [managed session](../lib/launch.ts), the driver uses `@appium/apksim`
 management. It calls `startApp()` for APKs and installed packages and
 `startInstrumentation()` for the WebView runner. Both receive bridge
 credentials through the child environment when needed.
+
+Managed launches keep a [limited set of host variables](../lib/launch.ts)
+for the CLI, Android SDK, display, locale and user directories. The wrapper
+merges the environment, so other inherited names can remain visible with
+empty values. The driver adds session-specific bridge and display settings
+last. XPath children receive only system root, locale and time zone settings.
+This limits accidental disclosure. Managed apps still run as the host user.
+
 For a native launch, `launch.ts` waits for a window with a root view. The driver
 then applies device settings and checks the requested activity. On shutdown,
 it requests `quit` over the control socket. For instrumentation, startup waits
