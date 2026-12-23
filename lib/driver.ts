@@ -38,6 +38,7 @@ import {XPathEvaluator} from './xpath.js';
 
 type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
+// oxlint-disable-next-line apksim/member-order -- ApkSimDriver extends this class through mixins.
 class SessionDriver extends DeviceDriver {
   override locatorStrategies = NATIVE_STRATEGIES;
   path!: string;

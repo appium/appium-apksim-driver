@@ -140,6 +140,7 @@ export async function runWebScript(
   return reply.value ?? null;
 }
 
+// oxlint-disable-next-line apksim/member-order -- webStrategies reads selectors during module initialization.
 const selectors: Record<string, (query: string, parent?: Element) => Node[]> = {
   'css selector': (selector, parent) => [...(parent ?? document).querySelectorAll(selector)],
   id: (id, parent) => [...(parent ?? document).querySelectorAll('#' + CSS.escape(id))],
