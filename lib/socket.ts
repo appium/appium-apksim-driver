@@ -22,72 +22,8 @@ export function socketPath(instance: unknown) {
   return join(homedir(), '.apksim', 'run', instance, 'control.sock');
 }
 
-function open(path: string) {
-  const socket = connect(path);
-  return {socket, chunks: socket[Symbol.asyncIterator](), started: performance.now()};
-}
-
-type Connection = ReturnType<typeof open>;
-
-function responseSize(header: string) {
-  if (header.startsWith('ERR ')) {
-    throw new errors.UnknownError(header.slice(4));
-  }
-  const length = Number(header.slice(3));
-  if (!Number.isSafeInteger(length) || length < 0 || header !== 'OK ' + length) {
-    throw new errors.UnknownError('Invalid response length: ' + header);
-  }
-  const size = header.length + 1 + length;
-  if (size > MAX_RESPONSE_BYTES) {
-    throw new errors.UnknownError('Oversized simulator response');
-  }
-  return size;
-}
-
-async function readFrame(connection: Connection): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  let expected: number | undefined;
-  let offset = 0;
-  while (true) {
-    const {value, done} = await connection.chunks.next();
-    if (done) {
-      if (size) {
-        throw new errors.UnknownError('Incomplete socket response');
-      }
-      throw Object.assign(new errors.UnknownError('Socket closed without a reply'), {code: 'ECONNRESET'});
-    }
-    const chunk: Buffer = value;
-    size += chunk.length;
-    if (size > MAX_RESPONSE_BYTES) {
-      throw new errors.UnknownError('Oversized simulator response');
-    }
-    chunks.push(chunk);
-    if (expected === undefined) {
-      const end = chunk.indexOf(10);
-      if (end < 0) {
-        continue;
-      }
-      offset = size - chunk.length + end + 1;
-      const header = chunks.length === 1 ? chunk : Buffer.concat(chunks, offset);
-      expected = responseSize(header.toString('utf8', 0, offset - 1));
-    }
-    if (size > expected) {
-      throw new errors.UnknownError('Unexpected bytes after socket response');
-    }
-    if (size === expected) {
-      return (chunks.length === 1 ? chunk : Buffer.concat(chunks, size)).subarray(offset);
-    }
-  }
-}
-
 /** Serialize framed commands and retire idle or expired connections. */
 export class ControlSocket {
-  private connection?: Connection;
-  private idle?: NodeJS.Timeout;
-  private tail = Promise.resolve();
-  private closed = false;
-
   constructor(
     private readonly path: string,
     private readonly idleMs = SOCKET_IDLE_MS,
@@ -109,6 +45,10 @@ export class ControlSocket {
     this.disconnect();
   }
 
+  private connection?: Connection;
+  private idle?: NodeJS.Timeout;
+  private tail = Promise.resolve();
+  private closed = false;
   private readonly disconnect = () => {
     clearTimeout(this.idle);
     this.connection?.socket.off('readable', this.disconnect);
@@ -173,4 +113,63 @@ export class ControlSocket {
 /** Send a one-off command and release the socket immediately after launch probes or shutdown. */
 export function request(path: string, command: string, timeout = SOCKET_TIMEOUT_MS) {
   return new ControlSocket(path, 0).request(command, timeout);
+}
+
+function open(path: string) {
+  const socket = connect(path);
+  return {socket, chunks: socket[Symbol.asyncIterator](), started: performance.now()};
+}
+
+type Connection = ReturnType<typeof open>;
+
+function responseSize(header: string) {
+  if (header.startsWith('ERR ')) {
+    throw new errors.UnknownError(header.slice(4));
+  }
+  const length = Number(header.slice(3));
+  if (!Number.isSafeInteger(length) || length < 0 || header !== 'OK ' + length) {
+    throw new errors.UnknownError('Invalid response length: ' + header);
+  }
+  const size = header.length + 1 + length;
+  if (size > MAX_RESPONSE_BYTES) {
+    throw new errors.UnknownError('Oversized simulator response');
+  }
+  return size;
+}
+
+async function readFrame(connection: Connection): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let expected: number | undefined;
+  let offset = 0;
+  while (true) {
+    const {value, done} = await connection.chunks.next();
+    if (done) {
+      if (size) {
+        throw new errors.UnknownError('Incomplete socket response');
+      }
+      throw Object.assign(new errors.UnknownError('Socket closed without a reply'), {code: 'ECONNRESET'});
+    }
+    const chunk: Buffer = value;
+    size += chunk.length;
+    if (size > MAX_RESPONSE_BYTES) {
+      throw new errors.UnknownError('Oversized simulator response');
+    }
+    chunks.push(chunk);
+    if (expected === undefined) {
+      const end = chunk.indexOf(10);
+      if (end < 0) {
+        continue;
+      }
+      offset = size - chunk.length + end + 1;
+      const header = chunks.length === 1 ? chunk : Buffer.concat(chunks, offset);
+      expected = responseSize(header.toString('utf8', 0, offset - 1));
+    }
+    if (size > expected) {
+      throw new errors.UnknownError('Unexpected bytes after socket response');
+    }
+    if (size === expected) {
+      return (chunks.length === 1 ? chunk : Buffer.concat(chunks, size)).subarray(offset);
+    }
+  }
 }

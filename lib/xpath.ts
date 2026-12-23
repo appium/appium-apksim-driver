@@ -27,24 +27,8 @@ interface Result {
 
 type Reply = Result | {error: string};
 
-function startEvaluator() {
-  // The evaluator never invokes a CLI or needs the app's environment.
-  const {SystemRoot, LANG, LC_ALL, LC_CTYPE, TZ} = process.env;
-  return fork(new URL('./xpath-process.js', import.meta.url), [], {
-    execArgv: ['--max-old-space-size=256'],
-    env: {SystemRoot, LANG, LC_ALL, LC_CTYPE, TZ},
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-  });
-}
-
 /** Serialize queries per session. Keep one input per scope, matching the child's DOMs. */
 export class XPathEvaluator {
-  private child?: ChildProcess;
-  private readonly roots = new Map<boolean, XPathNode>();
-  private tail = Promise.resolve();
-  private closed = false;
-  private pending?: {resolve: (reply: Reply) => void; reject: (reason: Error) => void};
-
   // Let session setup proceed without waiting for fork or module loading.
   prepare() {
     setImmediate(() => {
@@ -74,6 +58,12 @@ export class XPathEvaluator {
     this.closed = true;
     this.stop('XPath evaluator closed');
   }
+
+  private child?: ChildProcess;
+  private readonly roots = new Map<boolean, XPathNode>();
+  private tail = Promise.resolve();
+  private closed = false;
+  private pending?: {resolve: (reply: Reply) => void; reject: (reason: Error) => void};
 
   private stop(reason: string) {
     const child = this.child;
@@ -129,4 +119,14 @@ export class XPathEvaluator {
       this.pending = undefined;
     }
   }
+}
+
+function startEvaluator() {
+  // The evaluator never invokes a CLI or needs the app's environment.
+  const {SystemRoot, LANG, LC_ALL, LC_CTYPE, TZ} = process.env;
+  return fork(new URL('./xpath-process.js', import.meta.url), [], {
+    execArgv: ['--max-old-space-size=256'],
+    env: {SystemRoot, LANG, LC_ALL, LC_CTYPE, TZ},
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  });
 }

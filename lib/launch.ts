@@ -52,10 +52,6 @@ export interface LaunchOptions {
   noReset?: boolean;
 }
 
-function createSim(instance: string) {
-  return ApkSim.create({instance, androidCli: process.env.ANDROID_CLI});
-}
-
 /** Translate launch capabilities into Android CLI app options. */
 export function appOptions(opts: LaunchOptions): StartAppOptions {
   const {app, appPackage, appActivity, apksimProfile, apksimSensorPose} = opts;
@@ -107,31 +103,6 @@ export function hasNativeLaunchOptions(opts: Partial<LaunchOptions>) {
     opts.apksimSensorPose ||
     opts.apksimWebView,
   );
-}
-
-const reservedInstances = new Set<string>();
-
-async function installedApk({apksimInstance, appPackage}: LaunchOptions) {
-  const sim = await createSim(apksimInstance);
-  // listPackages only returns names. A clean session also needs the APK path.
-  const stdout = await sim.exec(['list', '--instance', sim.instance, '--json']);
-  const pkg = JSON.parse(stdout).find((item: {packageName: string}) => item.packageName === appPackage);
-  if (!pkg) {
-    throw new ApkSimArgumentError('Package is not installed: ' + appPackage);
-  }
-  if (pkg.splits?.length) {
-    throw new ApkSimArgumentError('Clean launch of split APKs requires noReset=true or a standalone APK');
-  }
-  const file = pkg.baseApk;
-  if (
-    typeof file !== 'string' ||
-    !file.startsWith('/data/app/') ||
-    file.includes('..') ||
-    !file.endsWith('/base.apk')
-  ) {
-    throw new ApkSimOutputError('Unexpected installed APK path');
-  }
-  return join(dirname(socketPath(apksimInstance)), file);
 }
 
 /** Reserve the instance and return a handle that owns the app and its resources. */
@@ -186,6 +157,52 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
     await release();
     throw err;
   }
+}
+
+/** Describe why a managed process failed to become ready. */
+export async function launchFailure(
+  run: ApkSimRun,
+  command: 'instrument' | 'run',
+  stderr: () => string,
+): Promise<Error> {
+  const message = (reason: string) => [reason, stderr().trim()].filter(Boolean).join(': ');
+  if (run.process.isRunning) {
+    return new errors.TimeoutError(message('Launch timed out'));
+  }
+  // Wait for the CLI's output streams to close before reading the last diagnostic.
+  const {code, signal} = await run.exited;
+  return new ApkSimCommandError(command, message('Launch failed (' + (signal ?? 'exit code ' + code) + ')'), {
+    exitCode: code,
+  });
+}
+
+function createSim(instance: string) {
+  return ApkSim.create({instance, androidCli: process.env.ANDROID_CLI});
+}
+
+const reservedInstances = new Set<string>();
+
+async function installedApk({apksimInstance, appPackage}: LaunchOptions) {
+  const sim = await createSim(apksimInstance);
+  // listPackages only returns names. A clean session also needs the APK path.
+  const stdout = await sim.exec(['list', '--instance', sim.instance, '--json']);
+  const pkg = JSON.parse(stdout).find((item: {packageName: string}) => item.packageName === appPackage);
+  if (!pkg) {
+    throw new ApkSimArgumentError('Package is not installed: ' + appPackage);
+  }
+  if (pkg.splits?.length) {
+    throw new ApkSimArgumentError('Clean launch of split APKs requires noReset=true or a standalone APK');
+  }
+  const file = pkg.baseApk;
+  if (
+    typeof file !== 'string' ||
+    !file.startsWith('/data/app/') ||
+    file.includes('..') ||
+    !file.endsWith('/base.apk')
+  ) {
+    throw new ApkSimOutputError('Unexpected installed APK path');
+  }
+  return join(dirname(socketPath(apksimInstance)), file);
 }
 
 interface LaunchResources {
@@ -361,21 +378,4 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
     }
     throw err;
   }
-}
-
-/** Describe why a managed process failed to become ready. */
-export async function launchFailure(
-  run: ApkSimRun,
-  command: 'instrument' | 'run',
-  stderr: () => string,
-): Promise<Error> {
-  const message = (reason: string) => [reason, stderr().trim()].filter(Boolean).join(': ');
-  if (run.process.isRunning) {
-    return new errors.TimeoutError(message('Launch timed out'));
-  }
-  // Wait for the CLI's output streams to close before reading the last diagnostic.
-  const {code, signal} = await run.exited;
-  return new ApkSimCommandError(command, message('Launch failed (' + (signal ?? 'exit code ' + code) + ')'), {
-    exitCode: code,
-  });
 }

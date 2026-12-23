@@ -5,6 +5,53 @@ import * as fontoxpath from 'fontoxpath';
 
 import type {XPathRequest, XPathNode} from './xpath.js';
 
+export function evaluate({root, selector, scoped}: XPathRequest) {
+  const validated = validateXPath(selector);
+  if (root) {
+    documents.set(scoped, buildDocument(root));
+  }
+  const cached = documents.get(scoped);
+  if (!cached) {
+    throw new Error('Missing XPath document');
+  }
+  const {doc, records} = cached;
+  const nodes = evaluateXPathToNodes(selector, scoped ? doc.documentElement : doc, facade);
+  if (nodes.some((n) => n.nodeType !== 1)) {
+    throw new Error('Expected view elements');
+  }
+  // Bound the IPC reply even when a sequence repeats the same element.
+  if (nodes.length > 100_000) {
+    throw new Error('XPath returned too many results');
+  }
+  const indices: number[] = [];
+  for (const node of nodes) {
+    const index = records.get(node);
+    if (index !== undefined) {
+      indices.push(index);
+    }
+  }
+  if (!scoped && selector !== lastStableSelector && canReuseXPath(selector, validated)) {
+    lastStableSelector = selector;
+  }
+  return {indices, reusable: !scoped && selector === lastStableSelector};
+}
+
+/** Exercise the parser and traversal without retaining the sample document. */
+export function warmUp() {
+  try {
+    // Exercise both attribute types and the element-to-index mapping.
+    const view = {tag: 'view', attrs: ['sample', 1], index: 0, children: []};
+    evaluate({
+      root: {tag: 'hierarchy', keys: ['text', 'enabled'], attrs: [], children: Array(32).fill(view)},
+      selector: '//view[@enabled="true" and matches(@text, ".")]',
+      scoped: false,
+    });
+  } finally {
+    documents.clear();
+    lastStableSelector = undefined;
+  }
+}
+
 // Node exposes FontoXPath's CommonJS entry point through the default export.
 const {domFacade, evaluateXPathToNodes, parseScript} = fontoxpath.default;
 
@@ -54,6 +101,7 @@ function buildDocument(root: XPathNode) {
 // Our hierarchy has no namespaces. Look up a named attribute directly instead
 // of copying and filtering every attribute on each visited element.
 const facade: fontoxpath.IDomFacade = Object.create(domFacade);
+
 facade.getAllAttributes = (node, bucket) => {
   if (bucket?.startsWith('name-') && node.nodeType === 1) {
     const attr = (node as Element).getAttributeNode(bucket.slice(5));
@@ -117,52 +165,6 @@ function canReuseXPath(selector: string, validated?: Element) {
 
 // Stability depends only on the expression, even when the snapshot changes.
 let lastStableSelector: string | undefined;
+
 // Keep the full document and only the most recent isolated subtree.
 const documents = new Map<boolean, ReturnType<typeof buildDocument>>();
-
-export function evaluate({root, selector, scoped}: XPathRequest) {
-  const validated = validateXPath(selector);
-  if (root) {
-    documents.set(scoped, buildDocument(root));
-  }
-  const cached = documents.get(scoped);
-  if (!cached) {
-    throw new Error('Missing XPath document');
-  }
-  const {doc, records} = cached;
-  const nodes = evaluateXPathToNodes(selector, scoped ? doc.documentElement : doc, facade);
-  if (nodes.some((n) => n.nodeType !== 1)) {
-    throw new Error('Expected view elements');
-  }
-  // Bound the IPC reply even when a sequence repeats the same element.
-  if (nodes.length > 100_000) {
-    throw new Error('XPath returned too many results');
-  }
-  const indices: number[] = [];
-  for (const node of nodes) {
-    const index = records.get(node);
-    if (index !== undefined) {
-      indices.push(index);
-    }
-  }
-  if (!scoped && selector !== lastStableSelector && canReuseXPath(selector, validated)) {
-    lastStableSelector = selector;
-  }
-  return {indices, reusable: !scoped && selector === lastStableSelector};
-}
-
-/** Exercise the parser and traversal without retaining the sample document. */
-export function warmUp() {
-  try {
-    // Exercise both attribute types and the element-to-index mapping.
-    const view = {tag: 'view', attrs: ['sample', 1], index: 0, children: []};
-    evaluate({
-      root: {tag: 'hierarchy', keys: ['text', 'enabled'], attrs: [], children: Array(32).fill(view)},
-      selector: '//view[@enabled="true" and matches(@text, ".")]',
-      scoped: false,
-    });
-  } finally {
-    documents.clear();
-    lastStableSelector = undefined;
-  }
-}

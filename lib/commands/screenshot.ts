@@ -11,13 +11,36 @@ type Host = Pick<DeviceDriver, 'context' | 'command'> & {
   getElementRect(id: string): Promise<ReturnType<typeof elementRect>>;
 };
 
+/** Capture the full display or crop the current native element. */
+export function withScreenshotCommands<T extends DriverBase<Host>>(Base: T) {
+  return class extends Base {
+    override async deleteSession(id?: string) {
+      pools.get(this)?.close();
+      pools.delete(this);
+      await super.deleteSession(id);
+    }
+
+    async getScreenshot() {
+      return (await this.command('screenshot')).toString('base64');
+    }
+
+    async getElementScreenshot(id: string) {
+      if (this.context !== NATIVE_CONTEXT) {
+        throw new errors.NotImplementedError();
+      }
+      let pool = pools.get(this);
+      if (!pool) {
+        pool = new CropPool();
+        pools.set(this, pool);
+      }
+      return pool.capture(this, id);
+    }
+  };
+}
+
 // Acquire a slot before requesting the frame so queued calls hold neither
 // PNG buffers nor native decoders. Keep at most two active captures per driver.
 class CropPool {
-  private available = 2;
-  private readonly waiting: Array<PromiseWithResolvers<void>> = [];
-  private closed = false;
-
   async capture(driver: Host, id: string) {
     if (this.available) {
       this.available--;
@@ -52,6 +75,10 @@ class CropPool {
     }
   }
 
+  private available = 2;
+  private readonly waiting: Array<PromiseWithResolvers<void>> = [];
+  private closed = false;
+
   private checkOpen() {
     if (this.closed) {
       throw new errors.NoSuchDriverError();
@@ -80,31 +107,4 @@ async function crop(frame: Buffer, {x: left, y: top, width, height}: ReturnType<
   }
   // libvips performs the decode, crop and encode on the native thread pool.
   return sharp(frame, {ignoreIcc: true, failOn: 'warning'}).extract({left, top, width, height}).png().toBuffer();
-}
-
-/** Capture the full display or crop the current native element. */
-export function withScreenshotCommands<T extends DriverBase<Host>>(Base: T) {
-  return class extends Base {
-    override async deleteSession(id?: string) {
-      pools.get(this)?.close();
-      pools.delete(this);
-      await super.deleteSession(id);
-    }
-
-    async getScreenshot() {
-      return (await this.command('screenshot')).toString('base64');
-    }
-
-    async getElementScreenshot(id: string) {
-      if (this.context !== NATIVE_CONTEXT) {
-        throw new errors.NotImplementedError();
-      }
-      let pool = pools.get(this);
-      if (!pool) {
-        pool = new CropPool();
-        pools.set(this, pool);
-      }
-      return pool.capture(this, id);
-    }
-  };
 }

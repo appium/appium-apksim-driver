@@ -67,6 +67,7 @@ export const RECORDING_STOP_MS = 10000;
 export const HEADLESS_FPS = 2;
 export const WINDOW_FPS = 15;
 
+// oxlint-disable apksim/member-order -- EXECUTE_METHOD_MAP reads these parameters during initialization.
 const uploadParams = ['remotePath', 'user', 'pass', 'method', 'headers', 'fileFieldName', 'formFields'] as const;
 
 const pinchParams = {
@@ -75,6 +76,7 @@ const pinchParams = {
 } as const;
 
 const appParams = {required: ['appId']} as const;
+// oxlint-enable apksim/member-order
 
 export const EXECUTE_METHOD_MAP = {
   'mobile: activateApp': {command: 'activateApp', params: appParams},
