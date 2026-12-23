@@ -39,15 +39,10 @@ import {XPathEvaluator} from './xpath.js';
 type ElementRef = Record<typeof ELEMENT_KEY, string>;
 
 class SessionDriver extends DeviceDriver {
-  private deletion?: Promise<void>;
-  private resourceChange?: Promise<void>;
-
   override locatorStrategies = NATIVE_STRATEGIES;
   path!: string;
   bridge?: Awaited<ReturnType<typeof openBridge>>;
   context = NATIVE_CONTEXT;
-
-  private xpath = new XPathEvaluator();
 
   static executeMethodMap = EXECUTE_METHOD_MAP;
 
@@ -95,26 +90,6 @@ class SessionDriver extends DeviceDriver {
   override async deleteSession(id?: string) {
     // DELETE can bypass the command queue while a launch or encoder is starting.
     return (this.deletion ??= this.releaseSession(id));
-  }
-
-  private async releaseSession(id?: string) {
-    this.xpath.close();
-    if (this.resourceChange) {
-      await this.resourceChange;
-    }
-    await this.recorder.discard();
-    this.resetAppState();
-    this.bridge?.close();
-    this.bridge = undefined;
-
-    try {
-      await this.process?.stop();
-    } finally {
-      this.process = undefined;
-      this.packageName = undefined;
-
-      await super.deleteSession(id);
-    }
   }
 
   command(line: string) {
@@ -372,6 +347,34 @@ class SessionDriver extends DeviceDriver {
     return this.trackResourceChange(() => this.recorder.stop(this.recordingArgs('mobile: stopRecordingScreen', args)));
   }
 
+  private deletion?: Promise<void>;
+  private resourceChange?: Promise<void>;
+  private xpath = new XPathEvaluator();
+  private readonly elements = new ElementRegistry();
+  private readonly gestures = new Gestures(this, this.elements);
+  private lastDump?: Buffer;
+  private lastTree?: Tree;
+
+  private async releaseSession(id?: string) {
+    this.xpath.close();
+    if (this.resourceChange) {
+      await this.resourceChange;
+    }
+    await this.recorder.discard();
+    this.resetAppState();
+    this.bridge?.close();
+    this.bridge = undefined;
+
+    try {
+      await this.process?.stop();
+    } finally {
+      this.process = undefined;
+      this.packageName = undefined;
+
+      await super.deleteSession(id);
+    }
+  }
+
   // Appium passes execute-method arguments in the order declared in the map.
   private recordingArgs(
     command: 'mobile: startRecordingScreen' | 'mobile: stopRecordingScreen',
@@ -394,11 +397,6 @@ class SessionDriver extends DeviceDriver {
     this.context = NATIVE_CONTEXT;
     this.locatorStrategies = NATIVE_STRATEGIES;
   }
-
-  private readonly elements = new ElementRegistry();
-  private readonly gestures = new Gestures(this, this.elements);
-  private lastDump?: Buffer;
-  private lastTree?: Tree;
 
   private get webBridge() {
     if (this.context === NATIVE_CONTEXT) {
@@ -503,6 +501,11 @@ class SessionDriver extends DeviceDriver {
   }
 }
 
+/** Appium entry point for native and WebView sessions. */
+export class ApkSimDriver extends withScreenshotCommands(
+  withInputCommands(withElementCommands(withContextCommands(SessionDriver))),
+) {}
+
 function activityPatterns(value?: string) {
   if (value && (value.length > 4096 || /[{}]/.test(value))) {
     throw new errors.InvalidArgumentError('appWaitActivity supports up to 4096 characters and no braces');
@@ -553,8 +556,3 @@ function matchesActivity(packages: string[], full: string, pattern: string) {
   const relative = pattern.startsWith('.') ? pattern : `.${pattern}`;
   return packages.some((pkg) => matchesName(full, pkg + relative));
 }
-
-/** Appium entry point for native and WebView sessions. */
-export class ApkSimDriver extends withScreenshotCommands(
-  withInputCommands(withElementCommands(withContextCommands(SessionDriver))),
-) {}

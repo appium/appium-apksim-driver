@@ -18,53 +18,6 @@ import {fs} from 'appium/support.js';
 
 import {RECORDING_STOP_MS} from './constants.js';
 
-const exec = promisify(execFile);
-
-function displayAuthorizer(auth: string) {
-  const cookie = randomBytes(16).toString('hex');
-  // Xvfb loads the cookie before it reports its allocated display.
-  const authorize = async (display: string) => {
-    const child = execFile('xauth', ['-q', '-f', auth, 'source', '-'], {timeout: RECORDING_STOP_MS});
-    child.stdin!.on('error', () => {});
-    child.stdin!.end('add ' + display + ' . ' + cookie + '\n');
-    const [code] = await once(child, 'exit');
-    if (code !== 0) {
-      throw new errors.UnknownError('Cannot set X11 credentials');
-    }
-  };
-
-  return authorize;
-}
-function spawnDisplay(auth: string) {
-  const server = spawn(
-    'Xvfb',
-    ['-displayfd', '1', '-screen', '0', '1080x2400x24', '-nolisten', 'tcp', '-auth', auth, '-noreset'],
-    {detached: true},
-  );
-  server.stderr.resume();
-  const closed = new Promise<void>((resolve) => server.once('close', () => resolve()));
-  const stop = async () => {
-    const signal = (name: NodeJS.Signals) => {
-      if (!server.pid || server.exitCode != null || server.signalCode != null) {
-        return;
-      }
-      try {
-        process.kill(-server.pid, name);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ESRCH') {
-          throw err;
-        }
-      }
-    };
-    signal('SIGTERM');
-    const timer = setTimeout(() => signal('SIGKILL'), RECORDING_STOP_MS);
-    await closed;
-    clearTimeout(timer);
-  };
-
-  return {server, stop};
-}
-
 /** Start a private Xvfb server and return its capture bounds and cleanup handle. */
 export async function startDisplay() {
   const dir = await mkdtemp(join(tmpdir(), 'apksim-display-'));
@@ -122,4 +75,52 @@ export async function startDisplay() {
     await stop();
     throw new errors.UnknownError('Cannot start private Xvfb display: ' + (err as Error).message);
   }
+}
+
+const exec = promisify(execFile);
+
+function displayAuthorizer(auth: string) {
+  const cookie = randomBytes(16).toString('hex');
+  // Xvfb loads the cookie before it reports its allocated display.
+  const authorize = async (display: string) => {
+    const child = execFile('xauth', ['-q', '-f', auth, 'source', '-'], {timeout: RECORDING_STOP_MS});
+    child.stdin!.on('error', () => {});
+    child.stdin!.end('add ' + display + ' . ' + cookie + '\n');
+    const [code] = await once(child, 'exit');
+    if (code !== 0) {
+      throw new errors.UnknownError('Cannot set X11 credentials');
+    }
+  };
+
+  return authorize;
+}
+
+function spawnDisplay(auth: string) {
+  const server = spawn(
+    'Xvfb',
+    ['-displayfd', '1', '-screen', '0', '1080x2400x24', '-nolisten', 'tcp', '-auth', auth, '-noreset'],
+    {detached: true},
+  );
+  server.stderr.resume();
+  const closed = new Promise<void>((resolve) => server.once('close', () => resolve()));
+  const stop = async () => {
+    const signal = (name: NodeJS.Signals) => {
+      if (!server.pid || server.exitCode != null || server.signalCode != null) {
+        return;
+      }
+      try {
+        process.kill(-server.pid, name);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ESRCH') {
+          throw err;
+        }
+      }
+    };
+    signal('SIGTERM');
+    const timer = setTimeout(() => signal('SIGKILL'), RECORDING_STOP_MS);
+    await closed;
+    clearTimeout(timer);
+  };
+
+  return {server, stop};
 }

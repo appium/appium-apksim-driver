@@ -13,20 +13,8 @@ export function elementRect({bounds}: Item) {
   return {x, y, width: right - x, height: bottom - y};
 }
 
-function identity({view, inList}: Item) {
-  const values = [view.class, view.resourceId, view.id, view.testTag, view.virtualId, view.desc];
-  if (inList && !isEditor(view.class)) {
-    values.push(view.text);
-  }
-  return JSON.stringify(values);
-}
-
 /** Session-local IDs are never reused, including across app restarts. */
 export class ElementRegistry {
-  private nextId = 0;
-  private readonly refs = new Map<string, {path: string; identity: string}>();
-  private readonly idsByPath = new Map<string, string>();
-
   reset() {
     this.refs.clear();
     this.idsByPath.clear();
@@ -84,4 +72,16 @@ export class ElementRegistry {
     }
     return results;
   }
+
+  private nextId = 0;
+  private readonly refs = new Map<string, {path: string; identity: string}>();
+  private readonly idsByPath = new Map<string, string>();
+}
+
+function identity({view, inList}: Item) {
+  const values = [view.class, view.resourceId, view.id, view.testTag, view.virtualId, view.desc];
+  if (inList && !isEditor(view.class)) {
+    values.push(view.text);
+  }
+  return JSON.stringify(values);
 }

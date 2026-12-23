@@ -80,6 +80,95 @@ export function recordingOptions(options: RecordingOptions) {
   return {seconds, rate, size};
 }
 
+/** Manage the active encoder and retain the finished clip for the session. */
+export class ScreenRecorder {
+  /** warn reports cleanup failures to the session log without interrupting recovery. */
+  constructor(
+    private readonly warn: (message: string) => void,
+    private readonly startEncoder: typeof begin = begin,
+  ) {}
+
+  /** Return or upload the previous clip before starting a new recording. */
+  async start(source: Source, options: RecordingOptions = {}) {
+    const config = recordingOptions(options);
+    // Check the new request before consuming a clip from a terminated app.
+    const {window} = source;
+    if (window && (!window.pid || (!window.display && process.platform !== 'darwin'))) {
+      throw new errors.UnsupportedOperationError('Recording requires a running ApkSim window');
+    }
+    if (window && process.platform === 'darwin' && options.bitRate != null) {
+      throw new errors.UnsupportedOperationError('ScreenCaptureKit controls its own bit rate');
+    }
+    if (options.forceRestart) {
+      await this.discard();
+    }
+    // Upload or encode the old clip before the new encoder starts its time limit.
+    // A completed upload is final even if startup fails. Retrying a POST could duplicate it.
+    const previous = options.remotePath ? await this.stop(options) : await this.deliver(options);
+    const dir = await mkdtemp(join(tmpdir(), 'apksim-video-'));
+    const path = join(dir, 'screen.mp4');
+    let stop;
+    try {
+      stop = await this.startEncoder(source, path, config);
+    } catch (err) {
+      await this.remove(dir);
+      throw err;
+    }
+    // Keep the local Base64 source retrievable until the replacement has started.
+    await this.release();
+    this.active = {dir, path, stop};
+    return previous;
+  }
+
+  /** Finalize without consuming the clip. Release incomplete recordings and propagate the failure. */
+  async finish() {
+    const recording = this.active;
+    if (!recording) {
+      return;
+    }
+    try {
+      recording.stopped ??= recording.stop();
+      await recording.stopped;
+    } catch (err) {
+      // Only a successfully finalized MP4 can be retried.
+      await this.release();
+      throw err;
+    }
+  }
+
+  /** Consume the clip only after successful delivery so a failed upload can be retried. */
+  async stop(options: RecordingOptions = {}) {
+    const clip = await this.deliver(options);
+    await this.release();
+    return clip;
+  }
+
+  /** Drop the recording and log any failure without throwing during teardown or forced restart. */
+  async discard() {
+    await this.finish().catch((err) => this.warn('Discarding failed recording: ' + String(err)));
+    await this.release();
+  }
+
+  private active?: {dir: string; path: string; stop: () => Promise<void>; stopped?: Promise<void>};
+
+  private async deliver(options: RecordingOptions) {
+    await this.finish();
+    return this.active ? await result(this.active.path, options) : '';
+  }
+
+  private async release() {
+    const recording = this.active;
+    this.active = undefined;
+    if (recording) {
+      await this.remove(recording.dir);
+    }
+  }
+
+  private async remove(dir: string) {
+    await fs.rimraf(dir).catch((err) => this.warn('Could not remove recording directory: ' + String(err)));
+  }
+}
+
 async function result(path: string, options: RecordingOptions) {
   const {remotePath, user, pass, method, headers, fileFieldName, formFields} = options;
   if (!remotePath) {
@@ -257,93 +346,4 @@ async function begin(source: Source, path: string, config: RecordingConfig) {
       throw failure;
     }
   };
-}
-
-/** Manage the active encoder and retain the finished clip for the session. */
-export class ScreenRecorder {
-  private active?: {dir: string; path: string; stop: () => Promise<void>; stopped?: Promise<void>};
-
-  /** warn reports cleanup failures to the session log without interrupting recovery. */
-  constructor(
-    private readonly warn: (message: string) => void,
-    private readonly startEncoder: typeof begin = begin,
-  ) {}
-
-  /** Return or upload the previous clip before starting a new recording. */
-  async start(source: Source, options: RecordingOptions = {}) {
-    const config = recordingOptions(options);
-    // Check the new request before consuming a clip from a terminated app.
-    const {window} = source;
-    if (window && (!window.pid || (!window.display && process.platform !== 'darwin'))) {
-      throw new errors.UnsupportedOperationError('Recording requires a running ApkSim window');
-    }
-    if (window && process.platform === 'darwin' && options.bitRate != null) {
-      throw new errors.UnsupportedOperationError('ScreenCaptureKit controls its own bit rate');
-    }
-    if (options.forceRestart) {
-      await this.discard();
-    }
-    // Upload or encode the old clip before the new encoder starts its time limit.
-    // A completed upload is final even if startup fails. Retrying a POST could duplicate it.
-    const previous = options.remotePath ? await this.stop(options) : await this.deliver(options);
-    const dir = await mkdtemp(join(tmpdir(), 'apksim-video-'));
-    const path = join(dir, 'screen.mp4');
-    let stop;
-    try {
-      stop = await this.startEncoder(source, path, config);
-    } catch (err) {
-      await this.remove(dir);
-      throw err;
-    }
-    // Keep the local Base64 source retrievable until the replacement has started.
-    await this.release();
-    this.active = {dir, path, stop};
-    return previous;
-  }
-
-  /** Finalize without consuming the clip. Release incomplete recordings and propagate the failure. */
-  async finish() {
-    const recording = this.active;
-    if (!recording) {
-      return;
-    }
-    try {
-      recording.stopped ??= recording.stop();
-      await recording.stopped;
-    } catch (err) {
-      // Only a successfully finalized MP4 can be retried.
-      await this.release();
-      throw err;
-    }
-  }
-
-  /** Consume the clip only after successful delivery so a failed upload can be retried. */
-  async stop(options: RecordingOptions = {}) {
-    const clip = await this.deliver(options);
-    await this.release();
-    return clip;
-  }
-
-  /** Drop the recording and log any failure without throwing during teardown or forced restart. */
-  async discard() {
-    await this.finish().catch((err) => this.warn('Discarding failed recording: ' + String(err)));
-    await this.release();
-  }
-
-  private async deliver(options: RecordingOptions) {
-    await this.finish();
-    return this.active ? await result(this.active.path, options) : '';
-  }
-
-  private async release() {
-    const recording = this.active;
-    this.active = undefined;
-    if (recording) {
-      await this.remove(recording.dir);
-    }
-  }
-
-  private async remove(dir: string) {
-    await fs.rimraf(dir).catch((err) => this.warn('Could not remove recording directory: ' + String(err)));
-  }
 }

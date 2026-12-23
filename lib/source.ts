@@ -70,6 +70,118 @@ export type Tree = ReturnType<typeof snapshot> & {
   scopedDocument?: ReturnType<typeof prepareXPath> & {root: Item};
   lastXPath?: {selector: string; items: Item[]};
 };
+
+/** ApkSim reports the concrete widget class, including AppCompat and Material editors. */
+export function isEditor(cls: string) {
+  return cls.endsWith('EditText') || cls.endsWith('AutoCompleteTextView');
+}
+
+interface WindowList {
+  windows: WindowDump[];
+  focusedWindow?: WindowDump['id'];
+}
+
+/** Find the focused window using its ID or the available focus flags. */
+export function focusedWindow({windows, focusedWindow: id}: WindowList) {
+  const active = id == null ? undefined : windows.find((window) => window.id === id);
+  return active ?? windows.findLast((window) => window.focused || window.hasWindowFocus);
+}
+
+/** Collect visible screen records without constructing a DOM for native locators. */
+export function snapshot(dump: WindowList & {display?: Display}, multi = false) {
+  const {display, windows} = dump;
+  const root: Root = {tag: 'hierarchy', children: [], display};
+  const all: Item[] = [];
+  const screen = display && [0, 0, display.width, display.height];
+  const active = focusedWindow(dump) ?? windows.at(-1);
+  const [packageName, activity] = (active?.title ?? active?.name ?? '').split('/');
+  let activePath = '';
+  const occurrences = new Map<string, number>();
+  for (const window of windows.toReversed()) {
+    const title = window.title ?? window.name ?? '';
+    const pkg = window.packageName ?? (title.includes('/') ? title.split('/')[0] : '');
+    // Window titles can repeat (e.g. a dialog over its activity).
+    const windowKey = JSON.stringify([window.id, window.name ?? title, pkg]);
+    const occurrence = occurrences.get(windowKey) ?? 0;
+    occurrences.set(windowKey, occurrence + 1);
+    if (!multi && window !== active) {
+      continue;
+    }
+    const path = windowKey + ':' + occurrence;
+    if (window === active) {
+      activePath = path;
+    }
+    visit(window.root, root, path, pkg, screen, all);
+  }
+  return {
+    root,
+    all,
+    activePath,
+    packageName: active?.packageName ?? packageName,
+    activity,
+  };
+}
+
+/** Read a WebDriver attribute using UiAutomator2 aliases and value conventions. */
+export function attribute(item: Item, name: string) {
+  const normalized = name.toLowerCase();
+  const key = ATTRIBUTE_ALIASES.get(normalized) ?? normalized;
+  if (key === 'selection-start') {
+    return String(item.view.selectionStart ?? null);
+  }
+  if (key === 'selection-end') {
+    return String(item.view.selectionEnd ?? null);
+  }
+  const attrs = attributes(item);
+  if (key === 'index' || !Object.hasOwn(attrs, key)) {
+    throw new errors.UnknownCommandError('Unknown element attribute ' + name);
+  }
+  // UA2 returns the literal string "null" for absent optional attributes.
+  return String(attrs[key] ?? null);
+}
+
+/** Serialize directly to avoid building and traversing a second tree. */
+export function serialize(item: Root): string {
+  let xml = '<' + item.tag;
+  const attrs = attributes(item);
+  for (const key in attrs) {
+    if (attrs[key] != null) {
+      xml += ' ' + key + '="' + escape(attrs[key]) + '"';
+    }
+  }
+  if (!item.children.length) {
+    return xml + '/>';
+  }
+  return xml + '>' + item.children.map(serialize).join('') + '</' + item.tag + '>';
+}
+
+/** Find matching native nodes within a snapshot or an element subtree. */
+export async function locate(tree: Tree, strategy: string, selector: string, context?: Item, evaluator = standalone) {
+  if (!NATIVE_STRATEGIES.includes(strategy)) {
+    throw new errors.InvalidSelectorError(strategy);
+  }
+  if (strategy === 'id' && !selector) {
+    return [];
+  }
+  if (strategy === 'xpath') {
+    return locateByXPath(tree, selector, evaluator, context);
+  }
+
+  const prefix = context && context.path + '.';
+  return tree.all.filter((item) => {
+    if (prefix && !item.path.startsWith(prefix)) {
+      return false;
+    }
+    if (strategy === 'id') {
+      return item.id === selector;
+    }
+    if (strategy === 'class name') {
+      return item.cls === selector;
+    }
+    return item.view.desc === selector;
+  });
+}
+
 function clipped(bounds?: number[], parent?: number[]) {
   if (!bounds || !parent) {
     return bounds;
@@ -80,11 +192,6 @@ function clipped(bounds?: number[], parent?: number[]) {
     Math.min(bounds[2], parent[2]),
     Math.min(bounds[3], parent[3]),
   ];
-}
-
-/** ApkSim reports the concrete widget class, including AppCompat and Material editors. */
-export function isEditor(cls: string) {
-  return cls.endsWith('EditText') || cls.endsWith('AutoCompleteTextView');
 }
 
 // Custom RecyclerView subclasses also recycle rows. Never identify a
@@ -154,52 +261,6 @@ function visit(
   parent.children.push(item);
   all.push(item);
   view.children?.forEach((child, i) => visit(child, item, path + '.' + i, packageName, bounds ?? limit, all));
-}
-
-interface WindowList {
-  windows: WindowDump[];
-  focusedWindow?: WindowDump['id'];
-}
-
-/** Find the focused window using its ID or the available focus flags. */
-export function focusedWindow({windows, focusedWindow: id}: WindowList) {
-  const active = id == null ? undefined : windows.find((window) => window.id === id);
-  return active ?? windows.findLast((window) => window.focused || window.hasWindowFocus);
-}
-
-/** Collect visible screen records without constructing a DOM for native locators. */
-export function snapshot(dump: WindowList & {display?: Display}, multi = false) {
-  const {display, windows} = dump;
-  const root: Root = {tag: 'hierarchy', children: [], display};
-  const all: Item[] = [];
-  const screen = display && [0, 0, display.width, display.height];
-  const active = focusedWindow(dump) ?? windows.at(-1);
-  const [packageName, activity] = (active?.title ?? active?.name ?? '').split('/');
-  let activePath = '';
-  const occurrences = new Map<string, number>();
-  for (const window of windows.toReversed()) {
-    const title = window.title ?? window.name ?? '';
-    const pkg = window.packageName ?? (title.includes('/') ? title.split('/')[0] : '');
-    // Window titles can repeat (e.g. a dialog over its activity).
-    const windowKey = JSON.stringify([window.id, window.name ?? title, pkg]);
-    const occurrence = occurrences.get(windowKey) ?? 0;
-    occurrences.set(windowKey, occurrence + 1);
-    if (!multi && window !== active) {
-      continue;
-    }
-    const path = windowKey + ':' + occurrence;
-    if (window === active) {
-      activePath = path;
-    }
-    visit(window.root, root, path, pkg, screen, all);
-  }
-  return {
-    root,
-    all,
-    activePath,
-    packageName: active?.packageName ?? packageName,
-    activity,
-  };
 }
 
 function visibleText(view: View) {
@@ -273,41 +334,8 @@ function xmlAttribute(item: Item, key: string) {
   return Object.hasOwn(attrs, key) && attrs[key] != null ? xmlValue(attrs[key]) : null;
 }
 
-/** Read a WebDriver attribute using UiAutomator2 aliases and value conventions. */
-export function attribute(item: Item, name: string) {
-  const normalized = name.toLowerCase();
-  const key = ATTRIBUTE_ALIASES.get(normalized) ?? normalized;
-  if (key === 'selection-start') {
-    return String(item.view.selectionStart ?? null);
-  }
-  if (key === 'selection-end') {
-    return String(item.view.selectionEnd ?? null);
-  }
-  const attrs = attributes(item);
-  if (key === 'index' || !Object.hasOwn(attrs, key)) {
-    throw new errors.UnknownCommandError('Unknown element attribute ' + name);
-  }
-  // UA2 returns the literal string "null" for absent optional attributes.
-  return String(attrs[key] ?? null);
-}
-
 function escape(value: unknown) {
   return typeof value === 'string' ? value.replace(XML_ESCAPES, (c) => XML_ENTITIES[c] ?? '') : value;
-}
-
-/** Serialize directly to avoid building and traversing a second tree. */
-export function serialize(item: Root): string {
-  let xml = '<' + item.tag;
-  const attrs = attributes(item);
-  for (const key in attrs) {
-    if (attrs[key] != null) {
-      xml += ' ' + key + '="' + escape(attrs[key]) + '"';
-    }
-  }
-  if (!item.children.length) {
-    return xml + '/>';
-  }
-  return xml + '>' + item.children.map(serialize).join('') + '</' + item.tag + '>';
 }
 
 // Transfer only XML-visible data. Keep WebDriver element identities in the parent.
@@ -347,6 +375,7 @@ function xpathDocument(tree: Tree, context?: Item) {
 // Match whole literals before looking for boolean operators. Leave escaped
 // quotes, nested expressions and other syntax to the isolated engine.
 const equality = /@([a-z][a-z-]*)=("[^"\r]*"|'[^'\r]*')/.source;
+
 const literalPath = new RegExp(
   String.raw`^\.?\/\/(\*|[a-zA-Z_][\w.-]*)\[${equality}(?: and (?:${equality}|not\(${equality}(?: or ${equality})?\)))?\]$`,
 );
@@ -405,30 +434,3 @@ async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvalu
 
 // Direct callers such as the replay benchmarks have no Appium session.
 const standalone = new XPathEvaluator();
-
-/** Find matching native nodes within a snapshot or an element subtree. */
-export async function locate(tree: Tree, strategy: string, selector: string, context?: Item, evaluator = standalone) {
-  if (!NATIVE_STRATEGIES.includes(strategy)) {
-    throw new errors.InvalidSelectorError(strategy);
-  }
-  if (strategy === 'id' && !selector) {
-    return [];
-  }
-  if (strategy === 'xpath') {
-    return locateByXPath(tree, selector, evaluator, context);
-  }
-
-  const prefix = context && context.path + '.';
-  return tree.all.filter((item) => {
-    if (prefix && !item.path.startsWith(prefix)) {
-      return false;
-    }
-    if (strategy === 'id') {
-      return item.id === selector;
-    }
-    if (strategy === 'class name') {
-      return item.cls === selector;
-    }
-    return item.view.desc === selector;
-  });
-}

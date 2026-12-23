@@ -100,8 +100,6 @@ export async function openBridge(warn: (message: string) => void) {
   };
 }
 
-const evaluateSource = '(' + evaluate.toString().replaceAll('\n', ' ') + ')(...';
-
 /** Poll the same WebView for a returned Promise without replaying the script. */
 export async function runWebScript(
   body: string,
@@ -141,6 +139,141 @@ export async function runWebScript(
   }
   return reply.value ?? null;
 }
+
+const selectors: Record<string, (query: string, parent?: Element) => Node[]> = {
+  'css selector': (selector, parent) => [...(parent ?? document).querySelectorAll(selector)],
+  id: (id, parent) => [...(parent ?? document).querySelectorAll('#' + CSS.escape(id))],
+  'class name': (cls, parent) => [...(parent ?? document).getElementsByClassName(cls)],
+  'tag name': (tag, parent) => [...(parent ?? document).getElementsByTagName(tag)],
+  xpath: (query, parent) => {
+    const result = document.evaluate(query, parent ?? document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE);
+    const nodes = Array.from({length: result.snapshotLength}, (_, i) => result.snapshotItem(i)!);
+    if (nodes.some((node) => !(node instanceof Element))) {
+      throw new SyntaxError('Expected elements');
+    }
+    return nodes;
+  },
+};
+
+/** Locator names exposed while the WebView context is active. */
+export const webStrategies = Object.keys(selectors);
+
+/** Evaluate a DOM selector and translate selector errors for WebDriver. */
+export async function findWeb(
+  bridge: Awaited<ReturnType<typeof openBridge>>,
+  strategy: string,
+  selector: string,
+  parent: Record<string, string> | null,
+) {
+  if (!Object.hasOwn(selectors, strategy)) {
+    throw new errors.InvalidSelectorError(strategy);
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await bridge.run(selectors[strategy], [selector, parent]);
+    } catch (err) {
+      // Back can detach the top WebView during a lookup. Only retry this
+      // read on the surviving connection, never replay clicks or scripts.
+      if (attempt === 0 && err instanceof errors.NoSuchContextError && bridge.connected) {
+        continue;
+      }
+      if (err instanceof errors.JavaScriptError) {
+        throw new errors.InvalidSelectorError(err.message);
+      }
+      throw err;
+    }
+  }
+}
+
+/** Self-contained element commands serialized into the page. */
+export const webCommands = {
+  getText: (e: HTMLElement) => e.innerText ?? e.textContent,
+  getName: (e: HTMLElement) => e.localName,
+  getAttribute: (e: Element, name: string) => {
+    const value = e.getAttribute(name);
+    if (value === null || !(e instanceof HTMLElement)) {
+      return value;
+    }
+    const key = name.toLowerCase();
+    const booleanAttributes: Record<string, string> = {
+      allowfullscreen: 'iframe',
+      async: 'script',
+      autofocus: '*',
+      autoplay: 'audio video',
+      checked: 'input',
+      controls: 'audio video',
+      default: 'track',
+      defer: 'script',
+      disabled: 'button fieldset input optgroup option select textarea',
+      formnovalidate: 'button input',
+      inert: '*',
+      ismap: 'img',
+      itemscope: '*',
+      loop: 'audio video',
+      multiple: 'input select',
+      muted: 'audio video',
+      nomodule: 'script',
+      novalidate: 'form',
+      open: 'details dialog',
+      playsinline: 'video',
+      readonly: 'input textarea',
+      required: 'input select textarea',
+      reversed: 'ol',
+      selected: 'option',
+      shadowrootclonable: 'template',
+      shadowrootdelegatesfocus: 'template',
+      shadowrootserializable: 'template',
+    };
+    const tags = Object.hasOwn(booleanAttributes, key) ? booleanAttributes[key] : '';
+    return tags === '*' || tags.split(' ').includes(e.localName) ? 'true' : value;
+  },
+  elementDisplayed: (e: HTMLElement) => e.checkVisibility({visibilityProperty: true, opacityProperty: true}),
+  elementEnabled: (e: HTMLElement) => !e.matches(':disabled'),
+  elementSelected: (e: HTMLElement & {selected?: boolean; checked?: boolean}) => Boolean(e.selected || e.checked),
+  click: (e: HTMLElement) => {
+    const select = e instanceof HTMLOptionElement ? e.closest('select') : null;
+    if (!select || !(e instanceof HTMLOptionElement)) {
+      e.scrollIntoView({block: 'center'});
+      e.click();
+      return;
+    }
+    select.scrollIntoView({block: 'center'});
+    const mouse = (type: string) => select.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true}));
+    mouse('mouseover');
+    mouse('mousemove');
+    mouse('mousedown');
+    select.focus();
+    if (!select.matches(':disabled') && !e.matches(':disabled')) {
+      select.dispatchEvent(new Event('input', {bubbles: true}));
+      const previous = e.selected;
+      e.selected = select.multiple ? !previous : true;
+      if (!previous) {
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+    }
+    mouse('mouseup');
+    mouse('click');
+  },
+  getElementRect: (e: HTMLElement) => {
+    const {x, y, width, height} = e.getBoundingClientRect();
+    return {x: x + scrollX, y: y + scrollY, width, height};
+  },
+  value: (e: HTMLInputElement | HTMLTextAreaElement, text: string | null) => {
+    if (!e.matches('input:read-write, textarea:read-write')) {
+      return false;
+    }
+    e.focus();
+    // Bypass per-element value trackers so controlled inputs see a real change.
+    const prototype = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
+    setter.call(e, text === null ? '' : e.value + text);
+    e.dispatchEvent(new Event('input', {bubbles: true}));
+    e.dispatchEvent(new Event('change', {bubbles: true}));
+    return true;
+  },
+};
+
+const evaluateSource = '(' + evaluate.toString().replaceAll('\n', ' ') + ')(...';
 
 function parseReply(line: string, Timeout: new () => Error) {
   let reply;
@@ -265,138 +398,6 @@ function evaluate(script: string, args: unknown[], key: typeof ELEMENT_KEY, maxR
     return failure(err);
   }
 }
-
-const selectors: Record<string, (query: string, parent?: Element) => Node[]> = {
-  'css selector': (selector, parent) => [...(parent ?? document).querySelectorAll(selector)],
-  id: (id, parent) => [...(parent ?? document).querySelectorAll('#' + CSS.escape(id))],
-  'class name': (cls, parent) => [...(parent ?? document).getElementsByClassName(cls)],
-  'tag name': (tag, parent) => [...(parent ?? document).getElementsByTagName(tag)],
-  xpath: (query, parent) => {
-    const result = document.evaluate(query, parent ?? document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE);
-    const nodes = Array.from({length: result.snapshotLength}, (_, i) => result.snapshotItem(i)!);
-    if (nodes.some((node) => !(node instanceof Element))) {
-      throw new SyntaxError('Expected elements');
-    }
-    return nodes;
-  },
-};
-/** Locator names exposed while the WebView context is active. */
-export const webStrategies = Object.keys(selectors);
-
-/** Evaluate a DOM selector and translate selector errors for WebDriver. */
-export async function findWeb(
-  bridge: Awaited<ReturnType<typeof openBridge>>,
-  strategy: string,
-  selector: string,
-  parent: Record<string, string> | null,
-) {
-  if (!Object.hasOwn(selectors, strategy)) {
-    throw new errors.InvalidSelectorError(strategy);
-  }
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await bridge.run(selectors[strategy], [selector, parent]);
-    } catch (err) {
-      // Back can detach the top WebView during a lookup. Only retry this
-      // read on the surviving connection, never replay clicks or scripts.
-      if (attempt === 0 && err instanceof errors.NoSuchContextError && bridge.connected) {
-        continue;
-      }
-      if (err instanceof errors.JavaScriptError) {
-        throw new errors.InvalidSelectorError(err.message);
-      }
-      throw err;
-    }
-  }
-}
-
-/** Self-contained element commands serialized into the page. */
-export const webCommands = {
-  getText: (e: HTMLElement) => e.innerText ?? e.textContent,
-  getName: (e: HTMLElement) => e.localName,
-  getAttribute: (e: Element, name: string) => {
-    const value = e.getAttribute(name);
-    if (value === null || !(e instanceof HTMLElement)) {
-      return value;
-    }
-    const key = name.toLowerCase();
-    const booleanAttributes: Record<string, string> = {
-      allowfullscreen: 'iframe',
-      async: 'script',
-      autofocus: '*',
-      autoplay: 'audio video',
-      checked: 'input',
-      controls: 'audio video',
-      default: 'track',
-      defer: 'script',
-      disabled: 'button fieldset input optgroup option select textarea',
-      formnovalidate: 'button input',
-      inert: '*',
-      ismap: 'img',
-      itemscope: '*',
-      loop: 'audio video',
-      multiple: 'input select',
-      muted: 'audio video',
-      nomodule: 'script',
-      novalidate: 'form',
-      open: 'details dialog',
-      playsinline: 'video',
-      readonly: 'input textarea',
-      required: 'input select textarea',
-      reversed: 'ol',
-      selected: 'option',
-      shadowrootclonable: 'template',
-      shadowrootdelegatesfocus: 'template',
-      shadowrootserializable: 'template',
-    };
-    const tags = Object.hasOwn(booleanAttributes, key) ? booleanAttributes[key] : '';
-    return tags === '*' || tags.split(' ').includes(e.localName) ? 'true' : value;
-  },
-  elementDisplayed: (e: HTMLElement) => e.checkVisibility({visibilityProperty: true, opacityProperty: true}),
-  elementEnabled: (e: HTMLElement) => !e.matches(':disabled'),
-  elementSelected: (e: HTMLElement & {selected?: boolean; checked?: boolean}) => Boolean(e.selected || e.checked),
-  click: (e: HTMLElement) => {
-    const select = e instanceof HTMLOptionElement ? e.closest('select') : null;
-    if (!select || !(e instanceof HTMLOptionElement)) {
-      e.scrollIntoView({block: 'center'});
-      e.click();
-      return;
-    }
-    select.scrollIntoView({block: 'center'});
-    const mouse = (type: string) => select.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true}));
-    mouse('mouseover');
-    mouse('mousemove');
-    mouse('mousedown');
-    select.focus();
-    if (!select.matches(':disabled') && !e.matches(':disabled')) {
-      select.dispatchEvent(new Event('input', {bubbles: true}));
-      const previous = e.selected;
-      e.selected = select.multiple ? !previous : true;
-      if (!previous) {
-        select.dispatchEvent(new Event('change', {bubbles: true}));
-      }
-    }
-    mouse('mouseup');
-    mouse('click');
-  },
-  getElementRect: (e: HTMLElement) => {
-    const {x, y, width, height} = e.getBoundingClientRect();
-    return {x: x + scrollX, y: y + scrollY, width, height};
-  },
-  value: (e: HTMLInputElement | HTMLTextAreaElement, text: string | null) => {
-    if (!e.matches('input:read-write, textarea:read-write')) {
-      return false;
-    }
-    e.focus();
-    // Bypass per-element value trackers so controlled inputs see a real change.
-    const prototype = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
-    setter.call(e, text === null ? '' : e.value + text);
-    e.dispatchEvent(new Event('input', {bubbles: true}));
-    e.dispatchEvent(new Event('change', {bubbles: true}));
-    return true;
-  },
-};
 
 // Enforce the byte limit before decoding or buffering a whole line. Authentication
 // has an absolute deadline even when the peer keeps sending partial data.

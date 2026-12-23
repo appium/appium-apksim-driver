@@ -56,31 +56,6 @@ export function durationOf(step: Pick<Step, 'duration'>) {
   return duration;
 }
 
-function moveTo(step: Step, previous?: Point): Point {
-  const {origin = 'viewport', x, y} = step;
-  if (
-    step.type !== 'pointerMove' ||
-    typeof x !== 'number' ||
-    !Number.isSafeInteger(x) ||
-    typeof y !== 'number' ||
-    !Number.isSafeInteger(y)
-  ) {
-    throw new errors.InvalidArgumentError('Expected a viewport move or an offset from a previous move');
-  }
-  let left = x;
-  let top = y;
-  if (origin === 'pointer' && previous) {
-    left += previous.x;
-    top += previous.y;
-  } else if (origin !== 'viewport') {
-    throw new errors.InvalidArgumentError('Relative touch moves require a previous position');
-  }
-  if (![left, top].every((v) => Number.isSafeInteger(v) && v >= 0)) {
-    throw new errors.InvalidArgumentError('Invalid touch coordinates');
-  }
-  return {x: left, y: top, duration: durationOf(step)};
-}
-
 /** Identify nonempty touch sequences supported by the native gesture executor. */
 export function isTouchSource(source: Source) {
   return source?.type === 'pointer' && source.parameters?.pointerType === 'touch' && !!source.actions?.length;
@@ -261,4 +236,29 @@ export function keyCommands(steps: Step[]) {
     throw new errors.InvalidArgumentError('Missing keyUp');
   }
   return commands;
+}
+
+function moveTo(step: Step, previous?: Point): Point {
+  const {origin = 'viewport', x, y} = step;
+  if (
+    step.type !== 'pointerMove' ||
+    typeof x !== 'number' ||
+    !Number.isSafeInteger(x) ||
+    typeof y !== 'number' ||
+    !Number.isSafeInteger(y)
+  ) {
+    throw new errors.InvalidArgumentError('Expected a viewport move or an offset from a previous move');
+  }
+  let left = x;
+  let top = y;
+  if (origin === 'pointer' && previous) {
+    left += previous.x;
+    top += previous.y;
+  } else if (origin !== 'viewport') {
+    throw new errors.InvalidArgumentError('Relative touch moves require a previous position');
+  }
+  if (![left, top].every((v) => Number.isSafeInteger(v) && v >= 0)) {
+    throw new errors.InvalidArgumentError('Invalid touch coordinates');
+  }
+  return {x: left, y: top, duration: durationOf(step)};
 }
