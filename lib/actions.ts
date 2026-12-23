@@ -61,14 +61,6 @@ export function isTouchSource(source: Source) {
   return source?.type === 'pointer' && source.parameters?.pointerType === 'touch' && !!source.actions?.length;
 }
 
-/** Parse a single complete touch source without sending device commands. */
-export function parseTouch(actions: Source[]): Touch {
-  if (actions.length !== 1 || !isTouchSource(actions[0])) {
-    throw new errors.InvalidArgumentError('Expected one complete touch gesture');
-  }
-  return parseTouchSteps(actions[0].actions);
-}
-
 /** Resolve relative moves and validate the entire gesture before sending a touch. */
 export function parseTouchSteps(steps: Step[]): Touch {
   const [first, down] = steps;

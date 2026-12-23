@@ -43,8 +43,11 @@ export interface RecordingOptions extends Pick<Upload, 'method' | 'headers' | 'f
   bugReport?: boolean;
 }
 
-/** Validate client options and normalize numeric strings before changing recording state. */
-export function recordingOptions(options: RecordingOptions) {
+/**
+ * Validate client options and normalize numeric strings before changing recording state.
+ * @internal
+ */
+export function recordingOptions(options: RecordingOptions): RecordingConfig {
   for (const name of ['forceRestart', 'bugReport'] as const) {
     if (options[name] != null && typeof options[name] !== 'boolean') {
       throw new errors.InvalidArgumentError(name + ' must be a boolean');
@@ -218,7 +221,11 @@ interface Source {
   window?: Pick<Awaited<ReturnType<typeof launch>>, 'pid' | 'display'>;
 }
 
-type RecordingConfig = ReturnType<typeof recordingOptions>;
+interface RecordingConfig {
+  seconds: number;
+  rate: number;
+  size: string | undefined;
+}
 
 async function startFfmpeg({window, command}: Source, path: string, config: RecordingConfig) {
   const {size, rate, seconds} = config;

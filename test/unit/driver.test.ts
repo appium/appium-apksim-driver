@@ -3,7 +3,7 @@ import {test} from 'node:test';
 
 import {PNG} from 'pngjs';
 
-import {type Source, parseTouch} from '../../lib/actions.js';
+import {type Source, parseTouchSteps} from '../../lib/actions.js';
 import {ApkSimDriver} from '../../lib/driver.js';
 import {request, socketPath} from '../../lib/socket.js';
 import {snapshot, type View} from '../../lib/source.js';
@@ -114,7 +114,7 @@ test('accumulates relative moves across a pause and validates the full path befo
 
 const paused = (duration: number) => [{...swipe, actions: swipe.actions.toSpliced(2, 0, {type: 'pause', duration})}];
 test('honors the pause used by MCP scroll and cancels interrupted touches', async () => {
-  assert.equal(parseTouch(paused(250)).path[0], 250);
+  assert.equal(parseTouchSteps(paused(250)[0].actions).path[0], 250);
   const driver = new ApkSimDriver();
   const calls: string[] = [];
   driver.command = async (cmd) => {
@@ -137,7 +137,7 @@ for (const [label, actions] of Object.entries({
   relative: [{...swipe, actions: swipe.actions.with(0, {...swipe.actions[0], origin: 'pointer'})}],
 })) {
   test('rejects ' + label + ' gestures', () =>
-    assert.throws(() => parseTouch(actions), {name: 'InvalidArgumentError'}),
+    assert.rejects(new ApkSimDriver().performActions(actions), {name: 'InvalidArgumentError'}),
   );
 }
 test('uses one snapshot before tapping an editor and checks focus again after the tap', async () => {

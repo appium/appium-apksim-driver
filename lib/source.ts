@@ -19,7 +19,7 @@ import {
   XML_ENTITIES,
   XML_ESCAPES,
 } from './constants.js';
-import {XPathEvaluator, type XPathNode} from './xpath.js';
+import type {XPathEvaluator, XPathNode} from './xpath.js';
 
 /** Raw simulator view fields used to build the native hierarchy. */
 export interface View {
@@ -156,7 +156,13 @@ export function serialize(item: Root): string {
 }
 
 /** Find matching native nodes within a snapshot or an element subtree. */
-export async function locate(tree: Tree, strategy: string, selector: string, context?: Item, evaluator = standalone) {
+export async function locate(
+  tree: Tree,
+  strategy: string,
+  selector: string,
+  context: Item | undefined,
+  evaluator: XPathEvaluator,
+) {
   if (!NATIVE_STRATEGIES.includes(strategy)) {
     throw new errors.InvalidSelectorError(strategy);
   }
@@ -431,6 +437,3 @@ async function locateByXPath(tree: Tree, selector: string, evaluator: XPathEvalu
   }
   return matches;
 }
-
-// Direct callers such as the replay benchmarks have no Appium session.
-const standalone = new XPathEvaluator();

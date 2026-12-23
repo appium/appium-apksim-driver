@@ -98,7 +98,7 @@ export class Gestures {
     }
   }
 
-  async touch({start, path}: Touch) {
+  private async touch({start, path}: Touch) {
     if (!path.length) {
       await this.device.command(`input tap ${start.x} ${start.y}`);
       return;

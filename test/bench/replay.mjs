@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {basename, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 import * as current from '../../build/lib/source.js';
+import {XPathEvaluator} from '../../build/lib/xpath.js';
 
 const [baseline, ...files] = process.argv.slice(2);
 assert(files.length, 'Pass the previous compiled source.js and one or more screen dumps');
-const previous = await import(pathToFileURL(resolve(baseline)).href);
+const sourceUrl = pathToFileURL(resolve(baseline));
+const previous = await import(sourceUrl.href);
+// Each build must run its own evaluator. Older baselines evaluated XPath inline.
+const xpathUrl = new URL('./xpath.js', sourceUrl);
+const evaluators = [
+  existsSync(xpathUrl) ? new (await import(xpathUrl.href)).XPathEvaluator() : undefined,
+  new XPathEvaluator(),
+];
 
 function ricoView(node) {
   return {
@@ -44,7 +52,7 @@ for (const file of files) {
   for (const [name, query] of Object.entries(queries)) {
     const paths = await Promise.all(
       [previous, current].map(async (engine, i) =>
-        (await engine.locate(trees[i], 'xpath', query)).map((item) => item.path),
+        (await engine.locate(trees[i], 'xpath', query, undefined, evaluators[i])).map((item) => item.path),
       ),
     );
     assert.deepEqual(paths[0], paths[1], file + ' ' + query);
@@ -62,7 +70,7 @@ for (const file of files) {
             // Measure the evaluator independently of repeated-result reuse.
             tree.lastXPath = undefined;
             const start = performance.now();
-            const found = await engine.locate(tree, 'xpath', query);
+            const found = await engine.locate(tree, 'xpath', query, undefined, evaluators[j]);
             const duration = performance.now() - start;
             assert.equal(found[0].view.text, 'TestFolder002');
             if (i >= 4) {
@@ -75,4 +83,7 @@ for (const file of files) {
     }
     console.log(JSON.stringify(result));
   }
+}
+for (const evaluator of evaluators) {
+  evaluator?.close();
 }
