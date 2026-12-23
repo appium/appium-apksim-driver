@@ -109,6 +109,42 @@ test('never repeats a command of uncertain effect', async (t) => {
   assert.deepEqual(commands, ['ping', 'drop', 'ping']);
 });
 
+test('queued input expires without interrupting the active request', {timeout: 5000}, async (t) => {
+  const {client, peers, commands} = await fixture(t);
+  t.mock.timers.enable({apis: ['setTimeout']});
+  await client.request('ping');
+  const received = once(peers[0], 'data');
+  const first = client.request('silent');
+  await received;
+  const expired = assert.rejects(client.request('input tap 1 2', 1000), {name: 'TimeoutError'});
+  const last = client.request('empty');
+  t.mock.timers.tick(1000);
+  await expired;
+  assert.deepEqual(commands, ['ping', 'silent']);
+  peers[0].write('OK 0\n');
+  await Promise.all([first, last]);
+  assert.deepEqual(commands, ['ping', 'silent', 'empty']);
+  assert.equal(peers.length, 1);
+});
+
+test('socket I/O shares the queue deadline', {timeout: 5000}, async (t) => {
+  const {client, peers} = await fixture(t);
+  t.mock.timers.enable({apis: ['setTimeout']});
+  await client.request('ping');
+  const received = once(peers[0], 'data');
+  const first = client.request('silent');
+  await received;
+  const second = assert.rejects(client.request('silent', 1000), {name: 'TimeoutError'});
+  t.mock.timers.tick(600);
+  const sent = once(peers[0], 'data');
+  peers[0].write('OK 0\n');
+  await first;
+  await sent;
+  t.mock.timers.tick(400);
+  await second;
+  assert.equal(String(await client.request('ping')), 'pong\n');
+});
+
 test('timeout releases the socket, and closing cancels pending and queued commands', async (t) => {
   const {client, commands} = await fixture(t);
   await assert.rejects(client.request('silent', 50), {name: 'TimeoutError'});

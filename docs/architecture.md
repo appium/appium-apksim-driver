@@ -132,10 +132,14 @@ already in progress finishes before release, so these are not hard bounds
 on CLI latency. Launch probes and shutdown use one-shot connections.
 App lifecycle changes and session deletion close the session socket.
 
+The command timeout starts when the request enters the queue. If it
+expires while queued, the driver rejects that request without sending
+it or interrupting the active command.
+
 After a disconnect the next command opens a new socket. If a reused
 connection fails during a read, only `ping` and `dump-views` are eligible
 for one retry on reset or broken pipe, within the original deadline.
-A timeout, malformed frame or simulator error discards the connection.
+An in-flight timeout, malformed frame or simulator error discards the connection.
 An input command may already have taken effect when the reply is lost.
 The driver reports that failure without replaying the gesture or typing.
 

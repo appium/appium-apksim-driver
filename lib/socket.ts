@@ -30,14 +30,38 @@ export class ControlSocket {
     private readonly maxAgeMs = SOCKET_MAX_AGE_MS,
   ) {}
 
+  /** One deadline covers the queue, socket I/O and any retry. */
   request(command: string, timeout = SOCKET_TIMEOUT_MS) {
-    // The protocol has no request IDs. Keep exactly one exchange in flight.
-    const result = this.tail.then(() => this.send(command, timeout));
-    this.tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+    const deadline = performance.now() + timeout;
+    const result = Promise.withResolvers<Buffer>();
+    let state: 'queued' | 'active' | 'expired' = 'queued';
+    const timer = setTimeout(() => {
+      const error = new errors.TimeoutError('Socket deadline exceeded');
+      if (state === 'active') {
+        this.connection?.socket.destroy(error);
+      }
+      state = 'expired';
+      result.reject(error);
+    }, timeout);
+
+    // Expiring the caller's promise must not let later commands bypass the queue.
+    const previous = this.tail;
+    const run = async () => {
+      await previous;
+      if (state === 'expired') {
+        return;
+      }
+      state = 'active';
+      try {
+        result.resolve(await this.send(command, deadline));
+      } catch (err) {
+        result.reject(err);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    this.tail = run();
+    return result.promise;
   }
 
   close() {
@@ -56,17 +80,21 @@ export class ControlSocket {
     this.connection = undefined;
   };
 
-  private async send(command: string, timeout: number): Promise<Buffer> {
+  private async send(command: string, deadline: number): Promise<Buffer> {
     if (this.closed) {
       throw new errors.UnknownError('Control socket is closed');
     }
     if (/[\r\n\0]/.test(command)) {
       throw new errors.InvalidArgumentError('Expected a single command');
     }
+    // A promise continuation can run before an overdue timer callback.
+    const start = performance.now();
+    if (start >= deadline) {
+      throw new errors.TimeoutError('Socket deadline exceeded');
+    }
     clearTimeout(this.idle);
     // ApkSim serves only one client at a time. Yield to waiting CLI clients
     // even during continuous polling, without interrupting a slow response.
-    const start = performance.now();
     if (this.connection) {
       const {socket, started} = this.connection;
       socket.off('readable', this.disconnect);
@@ -76,14 +104,14 @@ export class ControlSocket {
     }
     const reused = !!this.connection;
     const connection = (this.connection ??= open(this.path));
-    const deadline = setTimeout(
-      () => connection.socket.destroy(new errors.TimeoutError('Socket deadline exceeded')),
-      timeout,
-    );
     try {
       connection.socket.write(command + '\n');
       const reply = await readFrame(connection);
-      const remaining = this.maxAgeMs - (performance.now() - connection.started);
+      const now = performance.now();
+      if (now >= deadline) {
+        throw new errors.TimeoutError('Socket deadline exceeded');
+      }
+      const remaining = this.maxAgeMs - (now - connection.started);
       if (remaining <= 0 || !this.idleMs) {
         this.disconnect();
       } else {
@@ -99,13 +127,10 @@ export class ControlSocket {
       // input or other side effects when delivery is uncertain.
       const code = (err as NodeJS.ErrnoException).code;
       const retryable = command === 'ping' || command === 'dump-views';
-      const left = timeout - (performance.now() - start);
-      if (reused && !this.closed && retryable && left > 0 && (code === 'ECONNRESET' || code === 'EPIPE')) {
-        return this.send(command, left);
+      if (reused && !this.closed && retryable && (code === 'ECONNRESET' || code === 'EPIPE')) {
+        return this.send(command, deadline);
       }
       throw err;
-    } finally {
-      clearTimeout(deadline);
     }
   }
 }
