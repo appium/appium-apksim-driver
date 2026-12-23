@@ -9,50 +9,102 @@ on:
         description: Preview the release without publishing or tagging
         type: boolean
         default: true
+      retry_publish:
+        description: Publish the existing tag for the current version on main
+        type: boolean
+        default: false
 
 concurrency: release
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.release.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
+      # Without the initial tag semantic-release defaults to 1.0.0.
+      - run: git merge-base --is-ancestor refs/tags/v0.1.0 HEAD
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm install --no-package-lock
+      - name: Check out the tagged release for a retry
+        if: inputs.retry_publish
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [[ "$DRY_RUN" == true ]]; then
+            echo "::error::Disable dry_run to retry publishing"
+            exit 1
+          fi
+          version=$(node -p "require('./package.json').version")
+          tag="refs/tags/v$version"
+          git merge-base --is-ancestor "$tag" HEAD
+          git switch --detach "$tag"
+          test "$(node -p "require('./package.json').version")" = "$version"
+      - run: npm install --ignore-scripts
       - run: npm test
-      - name: Run semantic-release
+      - name: Select the release commit
         id: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
+          RETRY: ${{ inputs.retry_publish }}
         run: |
-          # Without a previous tag semantic-release defaults to 1.0.0.
-          if ! git tag --merged HEAD --list v0.1.0 | grep -qx v0.1.0; then
-            echo "::notice::Waiting for the initial v0.1.0 tag on main"
-            exit 0
-          fi
-          previous=$(node -p "require('./package.json').version")
           if [[ "$DRY_RUN" == true ]]; then
             npx --no-install semantic-release --dry-run
-          else
+            exit 0
+          fi
+          if [[ "$RETRY" != true ]]; then
+            previous=$(node -p "require('./package.json').version")
             npx --no-install semantic-release
-            node scripts/check-version.mjs
-            if [[ "$previous" != "$(node -p "require('./package.json').version")" ]]; then
-              echo "publish=true" >> "$GITHUB_OUTPUT"
+            if [[ "$previous" == "$(node -p "require('./package.json').version")" ]]; then
+              exit 0
             fi
           fi
-      - uses: appium/appium-workflows/.github/actions/publish-npm-bundle@main
-        if: steps.release.outputs.publish == 'true'
+          node scripts/check-version.mjs
+          version=$(node -p "require('./package.json').version")
+          test "$(git rev-parse "refs/tags/v$version^{commit}")" = "$(git rev-parse HEAD)"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: steps.release.outputs.commit
+        with:
+          name: release-build
+          path: |
+            build/lib
+            package-lock.json
+          if-no-files-found: error
+
+  publish:
+    needs: release
+    if: needs.release.outputs.commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build
+      - run: npm ci --ignore-scripts
+      - uses: appium/appium-workflows/.github/actions/publish-npm-bundle@b65e1c003aa744056ca38a63dca5d6d4f5ffac91 # main
         with:
           unbundled-packages: sharp
-          native-platforms: linux-x64 darwin-arm64
