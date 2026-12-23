@@ -2,6 +2,9 @@
 
 [Managed sessions](../README.md#managed-sessions) · [Compatibility](compatibility.md) · [WebView architecture](architecture.md#webview)
 
+The Java bridge is [temporary](design-principles.md#treat-the-webview-bridge-as-temporary).
+We hope to switch to ChromeDriver when it supports ApkSim WebViews.
+
 | Mode | App requirements | Contexts |
 | --- | --- | --- |
 | [Hybrid](#hybrid-app) | Include the Java helper in a test build | Native and web |
@@ -10,9 +13,8 @@
 Export `DROIDSIM_WEBVIEW=1` **before** starting the managed Appium server.
 Run the following commands from the repository root.
 
-**Rebuild the test APK containing the helper or the separate runner APK
-before using this driver.** The driver logs a warning when it authenticates an older helper. That helper can lose its only connection
-after a timeout, leaving the web context unavailable or ending instrumentation.
+**Rebuild the test APK or runner APK with the current Java helper.**
+The driver requires host verification before accepting the session token.
 In runner mode the target app itself needs no changes.
 
 ## Timeouts and replies
@@ -51,9 +53,10 @@ previous WebView if it is still attached. A detached view reconnects
 when attached again. Use native Back to close an activity. WebView Back
 navigates browser history.
 
-The helper authenticates with a token over a local Unix socket. Linux uses an
-abstract socket and macOS uses a randomly named socket under `/tmp`.
-It allows Appium to execute scripts in the page. Do not ship it in production.
+On Linux and macOS the driver creates a Unix socket in a private directory
+under `/tmp` and accepts at most 16 simultaneous connections. The helper
+verifies the host with a fresh challenge before sending its session token.
+The bridge allows Appium to execute scripts in the page. Do not ship it in production.
 
 Poll contexts for `WEBVIEW_<package>` and switch back with `NATIVE_APP`.
 Supported operations include HTML source, URL, title, CSS, ID, class, tag and

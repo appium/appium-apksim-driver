@@ -7,13 +7,13 @@
  * @module webview
  */
 
-import {randomUUID} from 'node:crypto';
+import {createHmac, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
+import {mkdtemp, rmdir} from 'node:fs/promises';
 import {createServer, type Socket} from 'node:net';
 import {setTimeout as wait} from 'node:timers/promises';
 
 import {errors} from 'appium/driver.js';
-import {system} from 'appium/support.js';
 
 import {
   ELEMENT_KEY,
@@ -28,41 +28,49 @@ import {
 type Pending = {resolve: (line: string) => void; reject: (error: Error) => void};
 interface Peer {
   socket: Socket;
+  ready: boolean;
   pending?: Pending;
   busy?: boolean;
 }
 
 /** Authenticate the current app WebView and route one request at a time. */
 export async function openBridge(warn: (message: string) => void) {
-  const name = (system.isMac() ? '/tmp/' : '') + 'apksim-' + randomUUID();
+  // Keep the Unix socket path short and private on both supported hosts.
+  const dir = await mkdtemp('/tmp/apksim-web-');
+  const name = dir + '/bridge';
   const token = randomUUID();
-  const clients = new Set<Socket>();
-  // A second Activity can cover the first without detaching its WebView.
-  // Keep authenticated peers in attachment order so Back restores the first.
+  // Handshakes can finish out of order. Keep connection order so Back
+  // restores the previous WebView when the newest one detaches.
   const peers: Peer[] = [];
-  const activePeer = () => peers.findLast(({socket}) => !socket.destroyed);
+  const activePeer = () => peers.findLast(({ready, socket}) => ready && !socket.destroyed);
   const server = createServer((socket) => {
-    clients.add(socket);
-    socket.once('close', () => clients.delete(socket));
-    acceptPeer(socket, token, (peer, legacy) => {
-      if (legacy) {
-        warn(
-          'Legacy WebView helper detected. Rebuild the test APK or runner APK to support script timeouts. The old helper can disconnect after 8 seconds.',
-        );
-      }
-      peers.push(peer);
-      socket.once('close', () => peers.splice(peers.indexOf(peer), 1));
-    });
+    const peer = acceptPeer(socket, token);
+    peers.push(peer);
+    socket.once('close', () => peers.splice(peers.indexOf(peer), 1));
   });
-  server.listen(name.startsWith('/') ? name : '\0' + name);
-  await once(server, 'listening');
+  server.maxConnections = 16;
+  async function cleanup() {
+    try {
+      await rmdir(dir);
+    } catch (err) {
+      warn('Cannot remove bridge directory: ' + String(err));
+    }
+  }
+  try {
+    server.listen(name);
+    await once(server, 'listening');
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
+  server.once('close', () => void cleanup());
   return {
     env: {APKSIM_WEB_SOCKET: name, APKSIM_WEB_TOKEN: token},
     get connected() {
       return !!activePeer();
     },
     close() {
-      for (const socket of clients) {
+      for (const {socket} of peers) {
         socket.destroy();
       }
       server.close();
@@ -392,13 +400,14 @@ export const webCommands = {
 
 // Enforce the byte limit before decoding or buffering a whole line. Authentication
 // has an absolute deadline even when the peer keeps sending partial data.
-function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer, legacy: boolean) => void) {
-  const handshake = token + ' ' + WEBVIEW_PROTOCOL_VERSION;
-  const peer: Peer = {socket};
+function acceptPeer(socket: Socket, token: string) {
+  const prefix = WEBVIEW_PROTOCOL_VERSION + ' ';
+  const maxHandshakeBytes = prefix.length + token.length + 1; // Version, UUID and newline
+  const peer: Peer = {socket, ready: false};
   const deadline = setTimeout(() => socket.destroy(), WEBVIEW_HANDSHAKE_TIMEOUT_MS);
   const chunks: Buffer[] = [];
   let size = 0;
-  let ready = false;
+  let challenged = false;
   socket.on('error', () => socket.destroy());
   socket.once('close', () => {
     clearTimeout(deadline);
@@ -407,7 +416,7 @@ function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer, l
   socket.on('data', (chunk: Buffer) => {
     size += chunk.length;
     const end = chunk.indexOf(10);
-    const unexpected = ready ? !peer.pending : size > handshake.length + 1;
+    const unexpected = peer.ready ? !peer.pending : size > maxHandshakeBytes;
     if (unexpected || (end >= 0 && end !== chunk.length - 1)) {
       socket.destroy();
       return;
@@ -429,19 +438,28 @@ function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer, l
     }
     const line = Buffer.concat(chunks, size).toString('utf8', 0, size - 1);
     chunks.length = size = 0;
-    if (!ready) {
-      if (line !== handshake && line !== token) {
+    if (!peer.ready) {
+      if (!challenged) {
+        if (!line.startsWith(prefix) || !/^[a-f0-9-]{36}$/.test(line.slice(prefix.length))) {
+          socket.destroy();
+          return;
+        }
+        challenged = true;
+        socket.write(createHmac('sha256', token).update(line).digest('base64') + '\n');
+        return;
+      }
+      if (line !== token) {
         socket.destroy();
         return;
       }
       clearTimeout(deadline);
-      ready = true;
-      authenticated(peer, line === token);
+      peer.ready = true;
     } else {
       peer.pending?.resolve(line);
       peer.pending = undefined;
     }
   });
+  return peer;
 }
 
 async function request(peer: Peer, script: string, timeout: number | null, Timeout: new () => Error) {

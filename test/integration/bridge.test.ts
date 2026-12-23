@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import {createHmac, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {existsSync} from 'node:fs';
+import {existsSync, statSync} from 'node:fs';
 import {connect} from 'node:net';
+import {dirname} from 'node:path';
+import {createInterface} from 'node:readline';
+import {PassThrough, type Readable} from 'node:stream';
 import {test, type TestContext} from 'node:test';
 import {setTimeout as wait} from 'node:timers/promises';
 
@@ -10,32 +14,62 @@ import {openBridge} from '../../lib/webview.js';
 
 const unix = {skip: process.platform === 'win32', timeout: 15000};
 
+async function readProof(input: Readable) {
+  const lines = createInterface({input});
+  try {
+    const [proof] = await once(lines, 'line');
+    return proof;
+  } finally {
+    lines.close();
+    input.resume();
+  }
+}
+
+test('the helper reads a host proof split across chunks', async () => {
+  const input = new PassThrough();
+  const proof = readProof(input);
+  input.write('first');
+  input.write('second');
+  input.end('\n');
+  assert.equal(await proof, 'firstsecond');
+});
+
 async function setup(t: TestContext) {
   const warnings: string[] = [];
   const bridge = await openBridge((message) => warnings.push(message));
   t.after(() => bridge.close());
-  const {APKSIM_WEB_SOCKET: name, APKSIM_WEB_TOKEN: token} = bridge.env;
-  const path = process.platform === 'darwin' ? name : '\0' + name;
-  const attach = async () => {
+  const {APKSIM_WEB_SOCKET: path, APKSIM_WEB_TOKEN: token} = bridge.env;
+  const verifyHost = async () => {
     const socket = connect(path);
-    socket.write(token + ' 2\n');
+    const challenge = '3 ' + randomUUID();
+    socket.write(challenge + '\n');
+    assert.equal(await readProof(socket), createHmac('sha256', token).update(challenge).digest('base64'));
+    return socket;
+  };
+  const attach = async () => {
+    const socket = await verifyHost();
+    socket.write(token + '\n');
     while (!bridge.connected) {
       await wait(10, undefined, {signal: t.signal});
     }
     return socket;
   };
-  return {bridge, attach, path, token, warnings};
+  return {bridge, verifyHost, attach, path, token, warnings};
 }
 
 test('WebView authentication accepts a split token and rejects invalid peers', unix, async (t) => {
-  const {bridge, path, token, warnings} = await setup(t);
-  for (const invalid of [token + ' 3\n', 'invalid\n', 'x'.repeat(100)]) {
+  const {bridge, path, token, verifyHost} = await setup(t);
+  for (const invalid of [token + '\n', token + ' 2\n', 'invalid\n', 'x'.repeat(100)]) {
     const peer = connect(path);
     peer.write(invalid);
     await once(peer, 'close');
     assert.equal(bridge.connected, false);
   }
-  const helper = connect(path);
+  const rejected = await verifyHost();
+  rejected.write(randomUUID() + '\n');
+  await once(rejected, 'close');
+  assert.equal(bridge.connected, false);
+  const helper = await verifyHost();
   helper.write(token.slice(0, 8));
   await wait(10);
   assert.equal(bridge.connected, false);
@@ -43,14 +77,10 @@ test('WebView authentication accepts a split token and rejects invalid peers', u
   while (!bridge.connected) {
     await wait(10, undefined, {signal: t.signal});
   }
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /Legacy WebView helper.*Rebuild/);
   const pending = assert.rejects(bridge.run('pending'), {name: 'NoSuchContextError'});
   bridge.close();
   await pending;
-  if (process.platform === 'darwin') {
-    assert.equal(existsSync(path), false);
-  }
+  assert.equal(existsSync(path), false);
 });
 
 test('a malformed or oversized reply fails only its own command', unix, async (t) => {
@@ -111,4 +141,35 @@ test('an unlimited script still rejects when the WebView detaches', unix, async 
   helper.end();
   await pending;
   assert.equal(bridge.connected, false);
+});
+
+test('late authentication cannot displace a newer WebView, and Back restores the older one', unix, async (t) => {
+  const {bridge, token, attach, verifyHost} = await setup(t);
+  const older = await verifyHost();
+  const newer = await attach();
+  older.write(token + '\n');
+  // Complete a round trip before checking which peer receives the next command.
+  newer.once('data', () => newer.write('{"value":"newer"}\n'));
+  older.once('data', () => older.write('{"value":"older"}\n'));
+  assert.equal(await bridge.run('return document.title'), 'newer');
+  newer.once('data', () => newer.write('{"value":"newer"}\n'));
+  assert.equal(await bridge.run('return document.title'), 'newer');
+  newer.end();
+  await once(newer, 'close');
+  assert.equal(await bridge.run('return document.title'), 'older');
+});
+
+test('the bridge proves its identity before the helper sends the token', unix, async (t) => {
+  const {bridge, path, token, verifyHost} = await setup(t);
+  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+  const socket = await verifyHost();
+  assert.equal(bridge.connected, false);
+  socket.write(token + '\n');
+  while (!bridge.connected) {
+    await wait(10, undefined, {signal: t.signal});
+  }
+  bridge.close();
+  while (existsSync(dirname(path))) {
+    await wait(10, undefined, {signal: t.signal});
+  }
 });
