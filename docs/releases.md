@@ -8,8 +8,8 @@ experimental. Use a Conventional Commit title for each squash merge.
 | `feat: add a locator` | 0.2.0 |
 | `fix(session)!: remove a capability` | 0.2.0 |
 | Any type with a `BREAKING CHANGE:` footer | 0.2.0 |
-| `fix:`, `perf:`, `revert:`, `refactor:` or `chore:` | 0.1.1 |
-| `docs:`, `test:` or `ci:` alone | No release |
+| `fix:`, `perf:`, `revert:` or `chore:` | 0.1.1 |
+| `refactor:`, `docs:`, `test:` or `ci:` alone | No release |
 
 The highest applicable increment wins. Describe the migration in the
 breaking change footer so users can find it in the changelog.

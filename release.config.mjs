@@ -5,7 +5,6 @@ const config = releaseConfig({
     // Keep breaking changes within 0.x while ApkSim is experimental.
     {breaking: true, release: 'minor'},
     {type: 'revert', release: 'patch'},
-    {type: 'refactor', release: 'patch'},
     {type: 'chore', release: 'patch'},
   ],
 });
