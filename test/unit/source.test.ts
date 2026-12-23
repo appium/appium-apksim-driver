@@ -528,6 +528,31 @@ test('XPath serializes different snapshots and reuses only the last input', asyn
   assert.deepEqual((await evaluator.run(request)).indices, [0]);
 });
 
+test('alternating full and scoped XPath transfers each document only once', async (t) => {
+  const evaluator = new XPathEvaluator();
+  t.after(() => evaluator.close());
+  let transfers = 0;
+  function query(index: number, scoped: boolean) {
+    const root = {
+      tag: 'Panel',
+      get attrs() {
+        transfers++;
+        return [];
+      },
+      index,
+      children: [],
+    };
+    return {root, scoped, selector: '//Panel'};
+  }
+  const full = query(0, false);
+  const first = query(1, true);
+  const second = query(2, true);
+  for (const request of [full, first, full, first, second, full, second]) {
+    assert.deepEqual((await evaluator.run(request)).indices, [request.root.index]);
+  }
+  assert.equal(transfers, 3);
+});
+
 test('closing the XPath evaluator cancels pending and queued work', async () => {
   const evaluator = new XPathEvaluator();
   const request = {root: {tag: 'Panel', attrs: [], children: []}, selector: '//*', scoped: false};

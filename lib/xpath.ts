@@ -37,10 +37,10 @@ function startEvaluator() {
   });
 }
 
-/** Serialize queries per session. The evaluator holds just the last DOM. */
+/** Serialize queries per session. Keep one input per scope, matching the child's DOMs. */
 export class XPathEvaluator {
   private child?: ChildProcess;
-  private root?: XPathNode;
+  private readonly roots = new Map<boolean, XPathNode>();
   private tail = Promise.resolve();
   private closed = false;
   private pending?: {resolve: (reply: Reply) => void; reject: (reason: Error) => void};
@@ -78,7 +78,7 @@ export class XPathEvaluator {
   private stop(reason: string) {
     const child = this.child;
     this.child = undefined;
-    this.root = undefined;
+    this.roots.clear();
     this.pending?.reject(new errors.InvalidSelectorError(reason));
     this.pending = undefined;
     if (child && child.exitCode === null && child.signalCode === null) {
@@ -115,13 +115,14 @@ export class XPathEvaluator {
     try {
       const reply = await new Promise<Reply>((resolve, reject) => {
         this.pending = {resolve, reject};
-        child.send({root: this.root === root ? undefined : root, selector, scoped, timeoutMs});
+        child.send({root: this.roots.get(scoped) === root ? undefined : root, selector, scoped, timeoutMs});
       });
       // Only omit the input after a successful exchange with this process.
-      this.root = 'error' in reply ? undefined : root;
       if ('error' in reply) {
+        this.roots.delete(scoped);
         throw new errors.InvalidSelectorError(reply.error);
       }
+      this.roots.set(scoped, root);
       return reply;
     } finally {
       clearTimeout(timer);
