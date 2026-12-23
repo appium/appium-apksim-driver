@@ -1,5 +1,7 @@
 # @appium/apksim-driver
 
+[![NPM version](http://img.shields.io/npm/v/@appium/apksim-driver.svg)](https://npmjs.org/package/@appium/apksim-driver)
+[![Downloads](http://img.shields.io/npm/dm/@appium/apksim-driver.svg)](https://npmjs.org/package/@appium/apksim-driver)
 [![Driver tests](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/appium/appium-apksim-driver/actions/workflows/test.yml)
 
 Run Android UI tests against the Android CLI APK simulator (ApkSim) with
