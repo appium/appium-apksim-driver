@@ -62,6 +62,7 @@ export const CAPABILITY_CONSTRAINTS = {
 
 export const RECORDING_DEFAULT_SECONDS = 180;
 export const RECORDING_MAX_SECONDS = 1800;
+export const RECORDING_MAX_INLINE_BYTES = 64 * util.MiB;
 export const RECORDING_READY_MS = 30000;
 export const RECORDING_STOP_MS = 10000;
 export const HEADLESS_FPS = 2;
