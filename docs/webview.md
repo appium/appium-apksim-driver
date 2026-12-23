@@ -2,6 +2,9 @@
 
 [Managed sessions](../README.md#managed-sessions) · [Compatibility](compatibility.md) · [WebView architecture](architecture.md#webview)
 
+The Java bridge is [temporary](design-principles.md#treat-the-webview-bridge-as-temporary).
+We hope to switch to ChromeDriver when it supports ApkSim WebViews.
+
 | Mode | App requirements | Contexts |
 | --- | --- | --- |
 | [Hybrid](#hybrid-app) | Include the Java helper in a test build | Native and web |

@@ -30,6 +30,13 @@ command only for a concrete use case. For example, shared clients query
 the foreground app through `mobile: getCurrentPackage` and
 `mobile: getCurrentActivity`. Avoid adding parallel HTTP routes for them.
 
+## Treat the WebView bridge as temporary
+
+The Java bridge provides experimental WebView support while we wait for
+ChromeDriver to support ApkSim. Prefer ChromeDriver once it can discover
+ApkSim WebViews and run the shared WebView test. See the
+[connection tests and migration criteria](architecture.md#why-the-driver-uses-a-java-bridge).
+
 ## Stabilize existing workflows before adding BiDi
 
 Prioritize reliable sessions and consistent behavior for existing WebDriver
