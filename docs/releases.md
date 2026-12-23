@@ -28,8 +28,8 @@ on `main`. Leave the npm environment name blank.
 ## Subsequent releases
 
 The [Release workflow](../.github/workflows/publish.js.yml) runs on pushes
-to `main`. To preview changes, run **Release** on **main** in GitHub Actions
-with **dry_run** selected.
+to `main` and can also be started manually on `main`. Both triggers publish
+a new version when there are releasable changes.
 
 After tests pass, semantic-release updates `package.json` and `CHANGELOG.md`,
 creates a tag and publishes a GitHub release. Only the separate `publish`
@@ -43,7 +43,6 @@ Check `npm view @appium/apksim-driver@<version> version` first. If npm
 already lists the version, do not retry. If it is missing, fix the cause
 and choose **Re-run failed jobs** on the original run to reuse its build.
 
-If the artifact has expired and `main` still declares that version, run
-**Release** on **main** with **retry_publish** selected and **dry_run**
-cleared. This checks out the matching tag, installs dependencies again,
-runs tests and publishes without creating a new commit, tag or release.
+A new manual run only considers changes since the last tag. If the original
+artifact has expired, a maintainer must recover the missing npm release
+separately from the exact tagged commit.
