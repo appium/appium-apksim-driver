@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {existsSync} from 'node:fs';
-import {writeFile} from 'node:fs/promises';
+import {truncate, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {dirname} from 'node:path';
 import {test} from 'node:test';
@@ -121,3 +121,20 @@ for (const failStartup of [false, true]) {
     assert.deepEqual(events, ['start', 'upload', 'start']);
   });
 }
+
+test('oversized clips remain available after stop and replacement refuse Base64', async (t) => {
+  let file = '';
+  const recorder = new ScreenRecorder(assert.fail, async (_, path) => {
+    file = path;
+    await writeFile(path, '');
+    await truncate(path, 64 * 1024 * 1024 + 1);
+    return async () => {};
+  });
+  t.after(() => recorder.discard());
+  await recorder.start(headless);
+  await assert.rejects(recorder.stop(), /64 MiB.*remotePath/);
+  await assert.rejects(recorder.start(headless), /64 MiB.*remotePath/);
+  assert.ok(existsSync(file));
+  await writeFile(file, 'clip');
+  assert.equal(await recorder.stop(), Buffer.from('clip').toString('base64'));
+});

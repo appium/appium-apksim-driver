@@ -226,8 +226,16 @@ previous clip when restarting. Otherwise, a restart finishes the previous
 upload or Base64 conversion before the new `timeLimit` begins. Nothing is
 recorded during that interval.
 
-If delivery fails, call `mobile: stopRecordingScreen` without `remotePath`
-to retrieve the finalized clip. You can also recover a Base64 clip if the
+Base64 delivery supports finalized MP4 files up to 64 MiB. For a larger
+clip, retry `mobile: stopRecordingScreen` with `remotePath` or discard it with
+`forceRestart` on the next start. Session deletion also discards the clip.
+
+Uploads from either recording command require the server option
+`--allow-insecure apksim:apksim_recording_upload`. Enable it only for trusted
+clients because they choose the destination and request headers.
+
+If an upload fails, retry delivery or omit `remotePath` for clips within
+the Base64 limit. You can also recover a Base64 clip if the
 replacement fails to start. A successful upload consumes the clip even
 if startup then fails. Check the destination for the uploaded file.
 

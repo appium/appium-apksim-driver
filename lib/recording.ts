@@ -8,7 +8,7 @@
  */
 import {execFile, spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp} from 'node:fs/promises';
+import {mkdtemp, readFile, stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -16,7 +16,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 
 import {errors} from 'appium/driver.js';
-import {fs, net, util} from 'appium/support.js';
+import {fs, net} from 'appium/support.js';
 
 import {
   HEADLESS_FPS,
@@ -82,7 +82,13 @@ export function recordingOptions(options: RecordingOptions) {
 async function result(path: string, options: RecordingOptions) {
   const {remotePath, user, pass, method, headers, fileFieldName, formFields} = options;
   if (!remotePath) {
-    return (await util.toInMemoryBase64(path)).toString();
+    // Bound the finalized file before allocating the Base64 and JSON response.
+    if ((await stat(path)).size > 64 * 1024 * 1024) {
+      throw new errors.InvalidArgumentError(
+        'Recording exceeds 64 MiB. Retry stopRecordingScreen with remotePath or discard the clip with forceRestart.',
+      );
+    }
+    return readFile(path, 'base64');
   }
   await net.uploadFile(path, remotePath, {
     method: method || 'PUT',

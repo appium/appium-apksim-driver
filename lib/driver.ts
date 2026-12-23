@@ -347,7 +347,7 @@ class SessionDriver extends DeviceDriver {
   }
 
   async mobileStartRecordingScreen(...args: unknown[]) {
-    const options = recordingArgs('mobile: startRecordingScreen', args);
+    const options = this.recordingArgs('mobile: startRecordingScreen', args);
     if (this.opts.apksimWebViewRunner) {
       throw new errors.UnsupportedOperationError('Recording requires a native socket');
     }
@@ -367,7 +367,20 @@ class SessionDriver extends DeviceDriver {
   }
 
   async mobileStopRecordingScreen(...args: unknown[]) {
-    return this.trackResourceChange(() => this.recorder.stop(recordingArgs('mobile: stopRecordingScreen', args)));
+    return this.trackResourceChange(() => this.recorder.stop(this.recordingArgs('mobile: stopRecordingScreen', args)));
+  }
+
+  // Appium passes execute-method arguments in the order declared in the map.
+  private recordingArgs(
+    command: 'mobile: startRecordingScreen' | 'mobile: stopRecordingScreen',
+    args: unknown[],
+  ): RecordingOptions {
+    const names: readonly (keyof RecordingOptions)[] = EXECUTE_METHOD_MAP[command].params.optional;
+    const options: RecordingOptions = Object.fromEntries(names.map((name, index) => [name, args[index]]));
+    if (options.remotePath) {
+      this.assertFeatureEnabled('apksim_recording_upload');
+    }
+    return options;
   }
 
   protected resetAppState() {
@@ -497,15 +510,6 @@ function matchesActivity(packages: string[], full: string, pattern: string) {
   // A build suffix can make the focused package differ from the activity's namespace.
   const relative = pattern.startsWith('.') ? pattern : `.${pattern}`;
   return packages.some((pkg) => posix.matchesGlob(full, pkg + relative));
-}
-
-// Appium passes execute-method arguments in the order declared in the map.
-function recordingArgs(
-  command: 'mobile: startRecordingScreen' | 'mobile: stopRecordingScreen',
-  args: unknown[],
-): RecordingOptions {
-  const names: readonly (keyof RecordingOptions)[] = EXECUTE_METHOD_MAP[command].params.optional;
-  return Object.fromEntries(names.map((name, index) => [name, args[index]]));
 }
 
 /** Appium entry point for native and WebView sessions. */

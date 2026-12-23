@@ -40,6 +40,8 @@ test('mobile recording accepts flat options and stops even after switching to a 
     }
   }
   const driver = new TestDriver();
+  driver.opts.automationName = 'ApkSim';
+  driver.allowInsecure = ['apksim:apksim_recording_upload'];
   driver.capture.start = async (_, options) => {
     assert.equal(options?.videoSize, '540x1200');
     assert.equal(options?.timeLimit, 30);
@@ -207,4 +209,20 @@ test('queued recordings validate the process after termination and activation', 
   const [, recording] = await Promise.all([driver.activateApp('demo'), driver.mobileStartRecordingScreen()]);
   assert.equal(recording, 'started');
   assert.equal(start.mock.callCount(), 1);
+});
+
+test('uploads require an explicit grant before start or stop can change recording state', async (t) => {
+  const driver = new ApkSimDriver();
+  driver.opts.automationName = 'ApkSim';
+  driver.allowInsecure = ['apksim:apksim_launch'];
+  const start = t.mock.method(ScreenRecorder.prototype, 'start', async () => '');
+  const stop = t.mock.method(ScreenRecorder.prototype, 'stop', async () => '');
+  for (const method of ['startRecordingScreen', 'stopRecordingScreen']) {
+    await assert.rejects(
+      driver.execute('mobile: ' + method, [{remotePath: 'https://example.org/clip'}]),
+      /apksim_recording_upload/,
+    );
+  }
+  assert.equal(start.mock.callCount(), 0);
+  assert.equal(stop.mock.callCount(), 0);
 });

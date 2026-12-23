@@ -286,8 +286,9 @@ See [recording from Ruby](native.md#screen-recording) for client commands and op
 
 [ScreenRecorder](../lib/recording.ts) handles `mobile: startRecordingScreen`
 and `mobile: stopRecordingScreen` through W3C Execute Script. Pass options
-directly in the first argument, without an `options` wrapper. It keeps one temporary MP4 per session. Stopping returns Base64
-or uploads to `remotePath` through Appium support (default PUT). Starting
+directly in the first argument, without an `options` wrapper. It keeps one temporary MP4 per session. Stopping returns Base64 for clips up to 64 MiB
+or uploads to `remotePath` through Appium support (default PUT) when
+`apksim:apksim_recording_upload` is enabled. Starting
 again returns the previous recording unless `forceRestart` discards it.
 The driver prepares the Base64 result or completes the upload before
 starting the next encoder and its timer. A successful upload consumes the clip immediately.
