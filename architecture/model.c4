@@ -22,6 +22,10 @@ model {
       description 'Manage private X11 displays'
       metadata { paths 'lib/display.ts' }
     }
+    doctor = component 'doctor.ts' {
+      description 'Check the host and Android CLI for managed sessions'
+      metadata { paths 'lib/doctor.ts' }
+    }
     elements = component 'elements.ts' {
       description 'Maintain native element references across snapshots'
       metadata { paths 'lib/elements.ts' }

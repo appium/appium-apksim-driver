@@ -41,6 +41,7 @@ After the first npm release, install the driver with Appium 4. Append
 ```sh
 appium driver install --source=npm @appium/apksim-driver
 appium driver list --installed
+appium driver doctor apksim
 ```
 
 To run from source, use Bash and the same user and home directory for
@@ -58,7 +59,13 @@ npm run build
 export APPIUM_HOME="$HOME/.appium-apksim"
 npx --no-install appium driver install --source=local "$PWD"
 npx --no-install appium driver list --installed
+npx --no-install appium driver doctor apksim
 ```
+
+For managed sessions, run Doctor in the same environment as the Appium
+server. It checks the host, finds the Android CLI via `ANDROID_CLI` or
+`android` on PATH, verifies instrumentation support and reports the ApkSim
+version. It does not launch an app or require a running simulator.
 
 You do not need to set `ANDROID_CLI_APKSIM=1` when starting Appium.
 The driver sets it automatically for Android CLI child processes. Set it
