@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import {createHmac, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {existsSync} from 'node:fs';
+import {existsSync, statSync} from 'node:fs';
 import {connect} from 'node:net';
+import {dirname} from 'node:path';
 import {test, type TestContext} from 'node:test';
 import {setTimeout as wait} from 'node:timers/promises';
 
@@ -15,7 +17,7 @@ async function setup(t: TestContext) {
   const bridge = await openBridge((message) => warnings.push(message));
   t.after(() => bridge.close());
   const {APKSIM_WEB_SOCKET: name, APKSIM_WEB_TOKEN: token} = bridge.env;
-  const path = process.platform === 'darwin' ? name : '\0' + name;
+  const path = name;
   const attach = async () => {
     const socket = connect(path);
     socket.write(token + ' 2\n');
@@ -48,9 +50,7 @@ test('WebView authentication accepts a split token and rejects invalid peers', u
   const pending = assert.rejects(bridge.run('pending'), {name: 'NoSuchContextError'});
   bridge.close();
   await pending;
-  if (process.platform === 'darwin') {
-    assert.equal(existsSync(path), false);
-  }
+  assert.equal(existsSync(path), false);
 });
 
 test('a malformed or oversized reply fails only its own command', unix, async (t) => {
@@ -111,4 +111,23 @@ test('an unlimited script still rejects when the WebView detaches', unix, async 
   helper.end();
   await pending;
   assert.equal(bridge.connected, false);
+});
+
+test('the bridge proves its identity before the helper sends the token', unix, async (t) => {
+  const {bridge, path, token} = await setup(t);
+  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+  const socket = connect(path);
+  const challenge = '3 ' + randomUUID();
+  socket.write(challenge + '\n');
+  const [proof] = await once(socket, 'data');
+  assert.equal(String(proof), createHmac('sha256', token).update(challenge).digest('base64') + '\n');
+  assert.equal(bridge.connected, false);
+  socket.write(token + ' 2\n');
+  while (!bridge.connected) {
+    await wait(10, undefined, {signal: t.signal});
+  }
+  bridge.close();
+  while (existsSync(dirname(path))) {
+    await wait(10, undefined, {signal: t.signal});
+  }
 });

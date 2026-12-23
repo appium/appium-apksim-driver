@@ -51,9 +51,13 @@ previous WebView if it is still attached. A detached view reconnects
 when attached again. Use native Back to close an activity. WebView Back
 navigates browser history.
 
-The helper authenticates with a token over a local Unix socket. Linux uses an
-abstract socket and macOS uses a randomly named socket under `/tmp`.
-It allows Appium to execute scripts in the page. Do not ship it in production.
+On Linux and macOS the driver creates a Unix socket in a private directory
+under `/tmp` and accepts at most 16 simultaneous connections. The helper
+verifies the host with a fresh challenge before sending its session token.
+Rebuild the test APK or runner to get this check. Older helpers can still
+connect to the new driver but do not authenticate the host. Use the updated
+driver with the new helper. The bridge allows Appium to execute scripts in
+the page. Do not ship it in production.
 
 Poll contexts for `WEBVIEW_<package>` and switch back with `NATIVE_APP`.
 Supported operations include HTML source, URL, title, CSS, ID, class, tag and

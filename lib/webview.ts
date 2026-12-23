@@ -7,13 +7,13 @@
  * @module webview
  */
 
-import {randomUUID} from 'node:crypto';
+import {createHmac, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
+import {mkdtemp, rmdir} from 'node:fs/promises';
 import {createServer, type Socket} from 'node:net';
 import {setTimeout as wait} from 'node:timers/promises';
 
 import {errors} from 'appium/driver.js';
-import {system} from 'appium/support.js';
 
 import {
   ELEMENT_KEY,
@@ -34,7 +34,9 @@ interface Peer {
 
 /** Authenticate the current app WebView and route one request at a time. */
 export async function openBridge(warn: (message: string) => void) {
-  const name = (system.isMac() ? '/tmp/' : '') + 'apksim-' + randomUUID();
+  // Keep the Unix socket path short and private on both supported hosts.
+  const dir = await mkdtemp('/tmp/apksim-web-');
+  const name = dir + '/bridge';
   const token = randomUUID();
   const clients = new Set<Socket>();
   // A second Activity can cover the first without detaching its WebView.
@@ -54,8 +56,22 @@ export async function openBridge(warn: (message: string) => void) {
       socket.once('close', () => peers.splice(peers.indexOf(peer), 1));
     });
   });
-  server.listen(name.startsWith('/') ? name : '\0' + name);
-  await once(server, 'listening');
+  server.maxConnections = 16;
+  async function cleanup() {
+    try {
+      await rmdir(dir);
+    } catch (err) {
+      warn('Cannot remove bridge directory: ' + String(err));
+    }
+  }
+  try {
+    server.listen(name);
+    await once(server, 'listening');
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
+  server.once('close', () => void cleanup());
   return {
     env: {APKSIM_WEB_SOCKET: name, APKSIM_WEB_TOKEN: token},
     get connected() {
@@ -399,6 +415,7 @@ function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer, l
   const chunks: Buffer[] = [];
   let size = 0;
   let ready = false;
+  let challenged = false;
   socket.on('error', () => socket.destroy());
   socket.once('close', () => {
     clearTimeout(deadline);
@@ -430,6 +447,13 @@ function acceptPeer(socket: Socket, token: string, authenticated: (peer: Peer, l
     const line = Buffer.concat(chunks, size).toString('utf8', 0, size - 1);
     chunks.length = size = 0;
     if (!ready) {
+      // New helpers verify the host before revealing their token. Older
+      // helpers still send the token directly over the private socket.
+      if (!challenged && /^3 [a-f0-9-]{36}$/.test(line)) {
+        challenged = true;
+        socket.write(createHmac('sha256', token).update(line).digest('base64') + '\n');
+        return;
+      }
       if (line !== handshake && line !== token) {
         socket.destroy();
         return;

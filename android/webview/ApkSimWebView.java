@@ -2,12 +2,17 @@ package io.appium.apksim;
 
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
+import android.util.Base64;
 import android.view.View;
 import android.webkit.WebView;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Connects one test WebView to the driver's local bridge. Call attach once on the UI thread.
@@ -28,7 +33,9 @@ public final class ApkSimWebView implements View.OnAttachStateChangeListener {
     }
 
     static void attach(WebView view, Runnable onClose) {
-        if (System.getenv("APKSIM_WEB_SOCKET") == null || System.getenv("APKSIM_WEB_TOKEN") == null) return;
+        String path = System.getenv("APKSIM_WEB_SOCKET");
+        String token = System.getenv("APKSIM_WEB_TOKEN");
+        if (path == null || path.isEmpty() || token == null || token.isEmpty()) return;
         ApkSimWebView listener = new ApkSimWebView(onClose);
         view.addOnAttachStateChangeListener(listener);
         if (view.isAttachedToWindow()) listener.onViewAttachedToWindow(view);
@@ -40,9 +47,7 @@ public final class ApkSimWebView implements View.OnAttachStateChangeListener {
         worker = new Thread(() -> {
             try (LocalSocket client = connection) {
                 String name = System.getenv("APKSIM_WEB_SOCKET");
-                LocalSocketAddress.Namespace namespace = name.startsWith("/")
-                        ? LocalSocketAddress.Namespace.FILESYSTEM : LocalSocketAddress.Namespace.ABSTRACT;
-                client.connect(new LocalSocketAddress(name, namespace));
+                client.connect(new LocalSocketAddress(name, LocalSocketAddress.Namespace.FILESYSTEM));
                 if (!Thread.currentThread().isInterrupted()) {
                     serve((WebView) view, client, System.getenv("APKSIM_WEB_TOKEN"));
                 }
@@ -75,6 +80,23 @@ public final class ApkSimWebView implements View.OnAttachStateChangeListener {
                 socket.getInputStream(), StandardCharsets.UTF_8));
         PrintWriter output = new PrintWriter(new OutputStreamWriter(
                 socket.getOutputStream(), StandardCharsets.UTF_8), true);
+        // Authenticate the host before sending the token or accepting scripts.
+        String challenge = "3 " + UUID.randomUUID();
+        String expected;
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(token.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            expected = Base64.encodeToString(mac.doFinal(challenge.getBytes(StandardCharsets.UTF_8)),
+                    Base64.NO_WRAP) + "\n";
+        } catch (GeneralSecurityException e) {
+            throw new IOException("Cannot authenticate WebView host", e);
+        }
+        socket.setSoTimeout(3000);
+        output.println(challenge);
+        for (int i = 0; i < expected.length(); i++) {
+            if (input.read() != expected.charAt(i)) throw new IOException("Invalid WebView host");
+        }
+        socket.setSoTimeout(0);
         // Protocol 2 supports per-request deadlines and timeout replies.
         output.println(token + " 2");
         String line;
