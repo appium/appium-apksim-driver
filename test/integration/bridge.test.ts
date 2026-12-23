@@ -4,6 +4,8 @@ import {once} from 'node:events';
 import {existsSync, statSync} from 'node:fs';
 import {connect} from 'node:net';
 import {dirname} from 'node:path';
+import {createInterface} from 'node:readline';
+import {PassThrough, type Readable} from 'node:stream';
 import {test, type TestContext} from 'node:test';
 import {setTimeout as wait} from 'node:timers/promises';
 
@@ -11,6 +13,25 @@ import {MAX_RESPONSE_BYTES, WEBVIEW_SCRIPT_TIMEOUT_MS, WEBVIEW_REPLY_GRACE_MS} f
 import {openBridge} from '../../lib/webview.js';
 
 const unix = {skip: process.platform === 'win32', timeout: 15000};
+
+async function readProof(input: Readable) {
+  const lines = createInterface({input});
+  try {
+    const [proof] = await once(lines, 'line');
+    return proof;
+  } finally {
+    lines.close();
+  }
+}
+
+test('the helper reads a host proof split across chunks', async () => {
+  const input = new PassThrough();
+  const proof = readProof(input);
+  input.write('first');
+  input.write('second');
+  input.end('\n');
+  assert.equal(await proof, 'firstsecond');
+});
 
 async function setup(t: TestContext) {
   const warnings: string[] = [];
@@ -113,14 +134,31 @@ test('an unlimited script still rejects when the WebView detaches', unix, async 
   assert.equal(bridge.connected, false);
 });
 
+test('late authentication cannot displace a newer WebView, and Back restores the older one', unix, async (t) => {
+  const {bridge, path, token, attach, warnings} = await setup(t);
+  const older = connect(path);
+  await once(older, 'connect');
+  const newer = await attach();
+  // The legacy warning signals that the bridge has processed the delayed token.
+  older.write(token + '\n');
+  while (!warnings.length) {
+    await wait(10, undefined, {signal: t.signal});
+  }
+  older.once('data', () => older.write('{"value":"older"}\n'));
+  newer.once('data', () => newer.write('{"value":"newer"}\n'));
+  assert.equal(await bridge.run('return document.title'), 'newer');
+  newer.end();
+  await once(newer, 'close');
+  assert.equal(await bridge.run('return document.title'), 'older');
+});
+
 test('the bridge proves its identity before the helper sends the token', unix, async (t) => {
   const {bridge, path, token} = await setup(t);
   assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
   const socket = connect(path);
   const challenge = '3 ' + randomUUID();
   socket.write(challenge + '\n');
-  const [proof] = await once(socket, 'data');
-  assert.equal(String(proof), createHmac('sha256', token).update(challenge).digest('base64') + '\n');
+  assert.equal(await readProof(socket), createHmac('sha256', token).update(challenge).digest('base64'));
   assert.equal(bridge.connected, false);
   socket.write(token + ' 2\n');
   while (!bridge.connected) {
