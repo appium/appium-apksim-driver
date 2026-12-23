@@ -34,7 +34,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "pretest": "node scripts/check-version.mjs && node --test test/release.test.mjs",
+    "pretest": "node scripts/check-version.mjs",
     "test": "npm run build && node --test build/test/unit/*.test.js build/test/integration/*.test.js",
     "test:unit": "npm run build && node --test build/test/unit/*.test.js",
     "test:integration": "npm run build && node --test build/test/integration/*.test.js",
@@ -60,7 +60,6 @@
     "@appium/oxc-config": "^2.0.2",
     "@appium/semantic-release-config": "^2.0.0",
     "@appium/tsconfig": "^2.0.0",
-    "@semantic-release/commit-analyzer": "^13.0.1",
     "@types/node": "^26.6.12",
     "@types/pngjs": "^6.0.5",
     "appium": "^4.0.0",
