@@ -104,7 +104,8 @@ Orientation and window resizing use the simulator display. Resizing requires
 both dimensions (1–4096 px) with the window at the origin.
 
 `mobile: isKeyboardShown` reports whether the host IME requests visibility.
-If the keyboard is already hidden, `mobile: hideKeyboard` sends no keys.
+If the keyboard is already hidden, `mobile: hideKeyboard` returns `false`
+without sending keys. It returns `true` when it dismisses the keyboard.
 Otherwise it sends Escape and waits up to 500 ms for the IME to dismiss.
 If the request remains active, it sends Tab once and checks again. It reports
 an unsupported operation if the keyboard stays visible. The driver avoids

@@ -25,7 +25,6 @@ import {errors} from 'appium/driver.js';
 import {fs} from 'appium/support.js';
 
 import {
-  CLI_TIMEOUT_MS,
   DEVICE_PROFILES,
   LAUNCH_COMMAND_TIMEOUT_MS,
   LAUNCH_TIMEOUT_MS,
@@ -54,7 +53,7 @@ export interface LaunchOptions {
 }
 
 function createSim(instance: string) {
-  return ApkSim.create({instance, androidCli: process.env.ANDROID_CLI, execTimeout: CLI_TIMEOUT_MS});
+  return ApkSim.create({instance, androidCli: process.env.ANDROID_CLI});
 }
 
 /** Translate launch capabilities into Android CLI app options. */

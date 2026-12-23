@@ -240,6 +240,9 @@ function attributes(item: Root | Item): Record<string, unknown> {
     selected: view.selected ?? false,
     bounds: bounds ? '[' + x + ',' + y + '][' + r + ',' + b + ']' : '',
     displayed: true,
+    'a11y-focused': view.accessibilityFocused,
+    'a11y-important': view.importantForAccessibility,
+    // Keep existing ApkSim XPath selectors working.
     'accessibility-focused': view.accessibilityFocused,
     'important-for-accessibility': view.importantForAccessibility,
     'screen-reader-focusable': view.screenReaderFocusable,
