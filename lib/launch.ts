@@ -33,7 +33,7 @@ import {
   WEBVIEW_RUNNER,
 } from './constants.js';
 import {startDisplay} from './display.js';
-import {poll} from './poll.js';
+import {poll, windowProbe} from './poll.js';
 import {request, socketPath} from './socket.js';
 
 /** Validated session inputs used to launch a managed app or runner. */
@@ -258,11 +258,16 @@ async function ensureStopped(path: string) {
   throw new ApkSimEnvironmentError('Instance already running. Attach without app or appPackage');
 }
 
-async function hasViewRoot(path: string) {
-  const dump = await request(path, 'dump-views', LAUNCH_COMMAND_TIMEOUT_MS).catch(() => null);
-  if (!dump) {
-    return false;
+async function readLaunchDump(path: string) {
+  try {
+    return await request(path, 'dump-views', LAUNCH_COMMAND_TIMEOUT_MS);
+  } catch {
+    // The process may still be starting its control socket.
+    return null;
   }
+}
+
+function hasViewRoot(dump: Buffer): boolean {
   const {windows} = JSON.parse(dump.toString());
   return windows.some((window: {root?: object}) => window.root);
 }
@@ -336,13 +341,13 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
   }
 
   try {
+    const ready = runnerReady ?? windowProbe(() => readLaunchDump(path), hasViewRoot, LAUNCH_TIMEOUT_MS);
     const state = await poll(
       async () => {
         if (!run.process.isRunning) {
           return 'exited';
         }
-        const ready = runnerReady ? runnerReady() : await hasViewRoot(path);
-        return ready ? 'ready' : undefined;
+        return (await ready()) ? 'ready' : undefined;
       },
       LAUNCH_TIMEOUT_MS,
       runnerReady ? 50 : 40,

@@ -90,6 +90,12 @@ it requests `quit` over the control socket. For instrumentation, startup waits
 for the bridge to connect and shutdown closes the bridge so the runner can finish.
 Both modes use the process handle for final cleanup.
 
+Native launch and configuration waits require a view root. Configuration
+changes also require that root to belong to the focused window. During a
+wait, the driver skips parsing unchanged dumps. After ten identical misses
+it checks every other poll until the dump changes, with a final check at
+the deadline. This does not affect element lookups.
+
 ### Attaching and disconnecting
 
 When attaching, [the driver](../lib/driver.ts) sends `ping` to

@@ -19,7 +19,7 @@ import {
   KEYBOARD_HIDE_TIMEOUT_MS,
 } from './constants.js';
 import type {launch} from './launch.js';
-import {poll} from './poll.js';
+import {poll, windowProbe} from './poll.js';
 import {ScreenRecorder} from './recording.js';
 import type {ControlSocket} from './socket.js';
 import {focusedWindow, type Item, type Tree} from './source.js';
@@ -49,15 +49,13 @@ export abstract class DeviceDriver extends BaseDriver<typeof CAPABILITY_CONSTRAI
   }
 
   async waitForWindow() {
-    const ready = await poll(
-      async () => {
-        const dump = JSON.parse((await this.command('dump-views')).toString());
-        return focusedWindow(dump)?.root;
-      },
-      5000,
-      50,
+    const timeout = 5000;
+    const ready = windowProbe(
+      () => this.command('dump-views'),
+      (dump) => !!focusedWindow(JSON.parse(dump.toString()))?.root,
+      timeout,
     );
-    if (ready) {
+    if (await poll(ready, timeout, 50)) {
       return;
     }
     throw new errors.UnknownError('No focused window after configuration change');

@@ -6,6 +6,7 @@ import {errors} from 'appium/driver.js';
 
 import {ApkSimDriver} from '../../lib/driver.js';
 import {appOptions} from '../../lib/launch.js';
+import {windowProbe} from '../../lib/poll.js';
 import {snapshot} from '../../lib/source.js';
 
 function simulator(responses: Record<string, unknown> = {}) {
@@ -222,6 +223,54 @@ test('configuration waits accept a focused leaf window', async () => {
   });
   await driver.waitForWindow();
   assert.deepEqual(commands, ['dump-views']);
+});
+
+test('configuration waits ignore background roots until the focused window has a root', async () => {
+  const driver = new ApkSimDriver();
+  let reads = 0;
+  driver.command = async () => {
+    const root = {class: 'Frame'};
+    const windows = [
+      {id: 1, root},
+      {id: 2, root: ++reads === 3 ? root : null},
+    ];
+    return Buffer.from(JSON.stringify({focusedWindow: 2, windows}));
+  };
+  await driver.waitForWindow();
+  assert.equal(reads, 3);
+});
+
+test('window probes back off only for repeated identical misses and resume on change', async () => {
+  const replies = [...Array<string>(10).fill('a'), 'b', 'ready'];
+  const checked: string[] = [];
+  const probe = windowProbe(
+    async () => Buffer.from(replies.shift() ?? assert.fail('unexpected probe')),
+    (dump) => {
+      checked.push(dump.toString());
+      return dump.toString() === 'ready';
+    },
+    5000,
+  );
+  for (let i = 0; i < 11; i++) {
+    assert.equal(await probe(), false);
+  }
+  assert.equal(replies.length, 2);
+  assert.equal(await probe(), false);
+  assert.equal(await probe(), true);
+  assert.deepEqual(checked, ['a', 'b', 'ready']);
+});
+
+test('window probes still check the final response at expiry', async () => {
+  let reads = 0;
+  const probe = windowProbe(
+    async () => Buffer.from(++reads === 11 ? 'ready' : 'waiting'),
+    (dump) => dump.toString() === 'ready',
+    0,
+  );
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await probe(), false);
+  }
+  assert.equal(await probe(), true);
 });
 
 test('switching back to native does not require the closed app to answer', async () => {
