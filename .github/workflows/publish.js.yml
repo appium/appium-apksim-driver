@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Preview the release without publishing or tagging
+        description: Dry run (no publishing, tagging, or git changes)
+        required: true
         type: boolean
         default: true
       retry_publish:
@@ -16,16 +17,15 @@ on:
 
 concurrency: release
 
-permissions:
-  contents: read
-
 jobs:
-  release:
+  build:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
+      pull-requests: write
+      issues: write
     outputs:
       commit: ${{ steps.release.outputs.commit }}
     steps:
@@ -35,9 +35,10 @@ jobs:
           persist-credentials: false
       # Without the initial tag semantic-release defaults to 1.0.0.
       - run: git merge-base --is-ancestor refs/tags/v0.1.0 HEAD
-      - uses: actions/setup-node@v7
+      - name: Use Node.js LTS
+        uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: lts/*
       - name: Check out the tagged release for a retry
         if: inputs.retry_publish
         env:
@@ -52,29 +53,31 @@ jobs:
           git merge-base --is-ancestor "$tag" HEAD
           git switch --detach "$tag"
           test "$(node -p "require('./package.json').version")" = "$version"
-      - run: npm install --ignore-scripts
-      - run: npm test
-      - name: Select the release commit
-        id: release
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: Run NPM Test
+        run: npm test
+      - name: Record current version
+        run: echo "PREV_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+      - name: Release
+        if: ${{ !inputs.retry_publish }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
-          RETRY: ${{ inputs.retry_publish }}
         run: |
+          dry_run_flag=""
           if [[ "$DRY_RUN" == true ]]; then
-            npx --no-install semantic-release --dry-run
-            exit 0
+            dry_run_flag="--dry-run"
           fi
-          if [[ "$RETRY" != true ]]; then
-            previous=$(node -p "require('./package.json').version")
-            npx --no-install semantic-release
-            if [[ "$previous" == "$(node -p "require('./package.json').version")" ]]; then
-              exit 0
-            fi
-          fi
+          npx --no-install semantic-release $dry_run_flag
+      - name: Record released version
+        run: echo "NEW_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+      - name: Verify the release tag
+        id: release
+        if: ${{ !inputs.dry_run && (inputs.retry_publish || env.PREV_VERSION != env.NEW_VERSION) }}
+        run: |
           node scripts/check-version.mjs
-          version=$(node -p "require('./package.json').version")
-          test "$(git rev-parse "refs/tags/v$version^{commit}")" = "$(git rev-parse HEAD)"
+          test "$(git rev-parse "refs/tags/v$NEW_VERSION^{commit}")" = "$(git rev-parse HEAD)"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         if: steps.release.outputs.commit
@@ -86,9 +89,9 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: release
-    if: needs.release.outputs.commit
-    runs-on: ubuntu-24.04
+    needs: build
+    if: needs.build.outputs.commit
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -96,11 +99,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release.outputs.commit }}
+          ref: ${{ needs.build.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - name: Use Node.js LTS
+        uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: lts/*
       - uses: actions/download-artifact@v8
         with:
           name: release-build

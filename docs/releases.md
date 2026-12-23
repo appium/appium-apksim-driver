@@ -23,8 +23,7 @@ before installing dependencies to avoid starting at 1.0.0.
 Configure npm trusted publishing for `@appium/apksim-driver` from
 `appium/appium-apksim-driver` using the workflow filename `publish.js.yml`.
 Allow GitHub Actions to push release commits and tags. Publishing is automatic
-on `main`. If approval is required, configure a protected GitHub environment
-on the `publish` job and specify the same environment in npm.
+on `main`. Leave the npm environment name blank.
 
 ## Subsequent releases
 
