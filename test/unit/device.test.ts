@@ -6,6 +6,7 @@ import {errors} from 'appium/driver.js';
 
 import {ApkSimDriver} from '../../lib/driver.js';
 import {appOptions} from '../../lib/launch.js';
+import {windowProbe} from '../../lib/poll.js';
 import {snapshot} from '../../lib/source.js';
 
 function simulator(responses: Record<string, unknown> = {}) {
@@ -222,6 +223,39 @@ test('configuration waits accept a focused leaf window', async () => {
   });
   await driver.waitForWindow();
   assert.deepEqual(commands, ['dump-views']);
+});
+
+test('configuration waits ignore background roots until the focused window has a root', async () => {
+  const driver = new ApkSimDriver();
+  let reads = 0;
+  driver.command = async () => {
+    const root = {class: 'Frame'};
+    const windows = [
+      {id: 1, root},
+      {id: 2, root: ++reads === 3 ? root : null},
+    ];
+    return Buffer.from(JSON.stringify({focusedWindow: 2, windows}));
+  };
+  await driver.waitForWindow();
+  assert.equal(reads, 3);
+});
+
+test('window probes read every time but only parse changed dumps', async () => {
+  let reads = 0;
+  const checked: string[] = [];
+  const probe = windowProbe(
+    async () => Buffer.from(++reads === 11 ? 'ready' : 'waiting'),
+    (dump) => {
+      checked.push(dump.toString());
+      return dump.toString() === 'ready';
+    },
+  );
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await probe(), false);
+  }
+  assert.equal(await probe(), true);
+  assert.equal(reads, 11);
+  assert.deepEqual(checked, ['waiting', 'ready']);
 });
 
 test('switching back to native does not require the closed app to answer', async () => {
