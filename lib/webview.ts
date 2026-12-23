@@ -44,7 +44,7 @@ export async function openBridge(warn: (message: string) => void) {
   const peers: Peer[] = [];
   const activePeer = () => peers.findLast(({ready, socket}) => ready && !socket.destroyed);
   const server = createServer((socket) => {
-    const peer = acceptPeer(socket, token, warn);
+    const peer = acceptPeer(socket, token);
     peers.push(peer);
     socket.once('close', () => peers.splice(peers.indexOf(peer), 1));
   });
@@ -400,8 +400,9 @@ export const webCommands = {
 
 // Enforce the byte limit before decoding or buffering a whole line. Authentication
 // has an absolute deadline even when the peer keeps sending partial data.
-function acceptPeer(socket: Socket, token: string, warn: (message: string) => void) {
-  const handshake = token + ' ' + WEBVIEW_PROTOCOL_VERSION;
+function acceptPeer(socket: Socket, token: string) {
+  const prefix = WEBVIEW_PROTOCOL_VERSION + ' ';
+  const maxHandshakeBytes = prefix.length + token.length + 1; // Version, UUID and newline
   const peer: Peer = {socket, ready: false};
   const deadline = setTimeout(() => socket.destroy(), WEBVIEW_HANDSHAKE_TIMEOUT_MS);
   const chunks: Buffer[] = [];
@@ -415,7 +416,7 @@ function acceptPeer(socket: Socket, token: string, warn: (message: string) => vo
   socket.on('data', (chunk: Buffer) => {
     size += chunk.length;
     const end = chunk.indexOf(10);
-    const unexpected = peer.ready ? !peer.pending : size > handshake.length + 1;
+    const unexpected = peer.ready ? !peer.pending : size > maxHandshakeBytes;
     if (unexpected || (end >= 0 && end !== chunk.length - 1)) {
       socket.destroy();
       return;
@@ -438,24 +439,21 @@ function acceptPeer(socket: Socket, token: string, warn: (message: string) => vo
     const line = Buffer.concat(chunks, size).toString('utf8', 0, size - 1);
     chunks.length = size = 0;
     if (!peer.ready) {
-      // New helpers verify the host before revealing their token. Older
-      // helpers still send the token directly over the private socket.
-      if (!challenged && /^3 [a-f0-9-]{36}$/.test(line)) {
+      if (!challenged) {
+        if (!line.startsWith(prefix) || !/^[a-f0-9-]{36}$/.test(line.slice(prefix.length))) {
+          socket.destroy();
+          return;
+        }
         challenged = true;
         socket.write(createHmac('sha256', token).update(line).digest('base64') + '\n');
         return;
       }
-      if (line !== handshake && line !== token) {
+      if (line !== token) {
         socket.destroy();
         return;
       }
       clearTimeout(deadline);
       peer.ready = true;
-      if (line === token) {
-        warn(
-          'Legacy WebView helper detected. Rebuild the test APK or runner APK to support script timeouts. The old helper can disconnect after 8 seconds.',
-        );
-      }
     } else {
       peer.pending?.resolve(line);
       peer.pending = undefined;

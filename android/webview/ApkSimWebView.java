@@ -97,11 +97,9 @@ public final class ApkSimWebView implements View.OnAttachStateChangeListener {
             if (input.read() != expected.charAt(i)) throw new IOException("Invalid WebView host");
         }
         socket.setSoTimeout(0);
-        // Protocol 2 supports per-request deadlines and timeout replies.
-        output.println(token + " 2");
+        output.println(token);
         String line;
         while ((line = input.readLine()) != null) {
-            // The prefix is also valid JavaScript for older helpers.
             int end = line.indexOf("*/");
             long timeout = 30000;
             if (line.startsWith("/*") && end > 2) {

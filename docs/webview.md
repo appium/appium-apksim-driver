@@ -10,9 +10,8 @@
 Export `DROIDSIM_WEBVIEW=1` **before** starting the managed Appium server.
 Run the following commands from the repository root.
 
-**Rebuild the test APK containing the helper or the separate runner APK
-before using this driver.** The driver logs a warning when it authenticates an older helper. That helper can lose its only connection
-after a timeout, leaving the web context unavailable or ending instrumentation.
+**Rebuild the test APK or runner APK with the current Java helper.**
+The driver requires host verification before accepting the session token.
 In runner mode the target app itself needs no changes.
 
 ## Timeouts and replies
@@ -54,10 +53,7 @@ navigates browser history.
 On Linux and macOS the driver creates a Unix socket in a private directory
 under `/tmp` and accepts at most 16 simultaneous connections. The helper
 verifies the host with a fresh challenge before sending its session token.
-Rebuild the test APK or runner to get this check. Older helpers can still
-connect to the new driver but do not authenticate the host. Use the updated
-driver with the new helper. The bridge allows Appium to execute scripts in
-the page. Do not ship it in production.
+The bridge allows Appium to execute scripts in the page. Do not ship it in production.
 
 Poll contexts for `WEBVIEW_<package>` and switch back with `NATIVE_APP`.
 Supported operations include HTML source, URL, title, CSS, ID, class, tag and
