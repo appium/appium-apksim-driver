@@ -84,6 +84,11 @@
     "platformNames": [
       "Android"
     ],
-    "mainClass": "ApkSimDriver"
+    "mainClass": "ApkSimDriver",
+    "doctor": {
+      "checks": [
+        "./build/lib/doctor.js"
+      ]
+    }
   }
 }

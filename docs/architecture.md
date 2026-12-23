@@ -39,6 +39,7 @@ commands use the element mixin to resolve bounds before cropping.
 | [Command mixins](../lib/commands) | [Contexts](../lib/commands/context.ts), [element state](../lib/commands/element.ts), [text input](../lib/commands/input.ts) and [screenshots](../lib/commands/screenshot.ts) | Use the active session for native and WebView operations. |
 | [device.ts](../lib/device.ts) | Display, keyboard, alerts, logs and app state | Uses the driver's active connection and tree. Calls the managed process handle to restart or stop an app. |
 | [launch.ts](../lib/launch.ts) | Instance reservations, clean sessions, installation, startup readiness and process cleanup | Calls `@appium/apksim` for CLI operations. Returns a process handle to the driver. |
+| [doctor.ts](../lib/doctor.ts) | Check managed session prerequisites without starting an app | Appium loads this check for `appium driver doctor apksim`. |
 | [socket.ts](../lib/socket.ts) | Native socket paths, request framing, deadlines and reply validation | Returns bytes to the caller, which decodes the command-specific payload. |
 | [source.ts](../lib/source.ts) | Snapshot traversal, clipping, native attributes, XML, locator matching and XPath caching | Returns matching tree items. The element registry assigns IDs and checks for stale references. |
 | [xpath.ts](../lib/xpath.ts) | Per-session child process, request queue and timeout | [The evaluator](../lib/xpath-evaluator.ts) builds the DOM and returns matching view indices. |

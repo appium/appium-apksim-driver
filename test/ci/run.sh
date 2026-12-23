@@ -8,6 +8,7 @@ if [[ "$AUTOMATION_NAME" == ApkSim ]]; then
   export PATH="$PWD/node_modules/.bin:$PATH"
   source test/ci/android-cli.sh
   node node_modules/appium/index.js driver install --source=local "$PWD"
+  node node_modules/appium/index.js driver doctor apksim
 fi
 
 args=(--address 127.0.0.1)
