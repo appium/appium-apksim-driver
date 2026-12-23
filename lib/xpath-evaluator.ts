@@ -117,13 +117,15 @@ function canReuseXPath(selector: string, validated?: Element) {
 
 // Stability depends only on the expression, even when the snapshot changes.
 let lastStableSelector: string | undefined;
-let cached: ReturnType<typeof buildDocument> | undefined;
+// Keep the full document and only the most recent isolated subtree.
+const documents = new Map<boolean, ReturnType<typeof buildDocument>>();
 
 export function evaluate({root, selector, scoped}: XPathRequest) {
   const validated = validateXPath(selector);
   if (root) {
-    cached = buildDocument(root);
+    documents.set(scoped, buildDocument(root));
   }
+  const cached = documents.get(scoped);
   if (!cached) {
     throw new Error('Missing XPath document');
   }
@@ -160,7 +162,7 @@ export function warmUp() {
       scoped: false,
     });
   } finally {
-    cached = undefined;
+    documents.clear();
     lastStableSelector = undefined;
   }
 }

@@ -176,9 +176,10 @@ Each lookup reads the socket even when the last result was cached.
 byte-identical snapshot can reuse the parsed tree, XML and XPath document.
 ID, class, named descendant paths and simple attribute comparisons scan
 the tree directly. Native sessions start a child process asynchronously for
-general XPath. It keeps the last DOM and runs FontoXPath with an independent
-watchdog. A scoped query sends only the selected subtree and runs again
-even when the child can reuse its DOM. Only the last eligible document-wide
+general XPath. It runs FontoXPath with an independent watchdog and keeps
+one full DOM and one isolated subtree. Switching between them avoids
+resending either unchanged input. Scoped queries always run again.
+Only the last eligible document-wide
 query can reuse its result. See [first and repeated XPath lookup times](comparisons.md#first-xpath-lookup-on-windows).
 
 Each screenshot request captures a new PNG. Full-screen requests return
