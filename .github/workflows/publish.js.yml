@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: release
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      commit: ${{ steps.release.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Without the initial tag semantic-release defaults to 1.0.0.
+      - run: git merge-base --is-ancestor refs/tags/v0.1.0 HEAD
+      - name: Use Node.js LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: Run NPM Test
+        run: npm test
+      - name: Record current version
+        run: echo "PREV_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx --no-install semantic-release
+      - name: Record released version
+        run: echo "NEW_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+      - name: Verify the release tag
+        id: release
+        if: env.PREV_VERSION != env.NEW_VERSION
+        run: |
+          node scripts/check-version.mjs
+          test "$(git rev-parse "refs/tags/v$NEW_VERSION^{commit}")" = "$(git rev-parse HEAD)"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: steps.release.outputs.commit
+        with:
+          name: release-build
+          path: |
+            build/lib
+            package-lock.json
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: needs.build.outputs.commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false
+      - name: Use Node.js LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build
+      - run: npm ci --ignore-scripts
+      - uses: appium/appium-workflows/.github/actions/publish-npm-bundle@b65e1c003aa744056ca38a63dca5d6d4f5ffac91 # main
+        with:
+          unbundled-packages: sharp
