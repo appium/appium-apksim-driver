@@ -7,8 +7,6 @@
  * @module driver
  */
 
-import {posix} from 'node:path';
-
 import {ApkSimArgumentError} from '@appium/apksim';
 import {DeviceSettings, errors} from 'appium/driver.js';
 
@@ -78,7 +76,11 @@ class SessionDriver extends DeviceDriver {
       }
       return session;
     } catch (err) {
-      await this.deleteSession(session[0]);
+      try {
+        await this.deleteSession(session[0]);
+      } catch (cleanup) {
+        this.log.warn('Session cleanup failed after startup error: ' + String(cleanup));
+      }
       if (err instanceof errors.InvalidArgumentError || err instanceof errors.SessionNotCreatedError) {
         throw err;
       }
@@ -246,7 +248,7 @@ class SessionDriver extends DeviceDriver {
     } = this.opts;
     let lastWindow = '';
     const packages = appWaitPackage ? appWaitPackage.split(',').map((name) => name.trim()) : undefined;
-    const patterns = appWaitActivity?.split(',').map((name) => name.trim());
+    const patterns = activityPatterns(appWaitActivity);
     const match = await poll(
       async () => {
         const {packageName, activity} = await this.windowInfo();
@@ -424,6 +426,7 @@ class SessionDriver extends DeviceDriver {
 
   private async startManagedSession() {
     this.assertFeatureEnabled('apksim_launch');
+    activityPatterns(this.opts.appWaitActivity ?? this.opts.appActivity);
     const {appWaitDuration, apksimWebViewRunner, apksimWebView, appPackage, autoLaunch} = this.opts;
     if (appWaitDuration != null && (!Number.isSafeInteger(appWaitDuration) || appWaitDuration < 0)) {
       throw new errors.InvalidArgumentError('Expected non-negative integer appWaitDuration');
@@ -500,8 +503,47 @@ class SessionDriver extends DeviceDriver {
   }
 }
 
+function activityPatterns(value?: string) {
+  if (value && (value.length > 4096 || /[{}]/.test(value))) {
+    throw new errors.InvalidArgumentError('appWaitActivity supports up to 4096 characters and no braces');
+  }
+  return value?.split(',').flatMap((entry) => {
+    const name = entry.trim();
+    // Like appium-adb, accept package/.Activity and package/other.Activity.
+    const slash = name.indexOf('/');
+    if (slash < 0) {
+      return [name];
+    }
+    const activity = name.slice(slash + 1);
+    const pkg = name.slice(0, slash);
+    return activity.startsWith('.') ? [pkg + activity] : [activity, pkg + '.' + activity];
+  });
+}
+
+// Only '*' is a wildcard. Consume literal segments in order without glob expansion.
+function matchesName(name: string, pattern: string) {
+  if (!pattern.includes('*')) {
+    return name === pattern;
+  }
+  const parts = pattern.split('*');
+  const first = parts.shift() ?? '';
+  const last = parts.pop() ?? '';
+  if (!name.startsWith(first) || !name.endsWith(last)) {
+    return false;
+  }
+  let offset = first.length;
+  for (const part of parts) {
+    const index = name.indexOf(part, offset);
+    if (index < 0) {
+      return false;
+    }
+    offset = index + part.length;
+  }
+  return offset <= name.length - last.length;
+}
+
 function matchesActivity(packages: string[], full: string, pattern: string) {
-  if (!pattern.startsWith('.') && posix.matchesGlob(full, pattern)) {
+  if (!pattern.startsWith('.') && matchesName(full, pattern)) {
     return true;
   }
   if (packages.some((pkg) => pattern.startsWith(pkg + '.'))) {
@@ -509,7 +551,7 @@ function matchesActivity(packages: string[], full: string, pattern: string) {
   }
   // A build suffix can make the focused package differ from the activity's namespace.
   const relative = pattern.startsWith('.') ? pattern : `.${pattern}`;
-  return packages.some((pkg) => posix.matchesGlob(full, pkg + relative));
+  return packages.some((pkg) => matchesName(full, pkg + relative));
 }
 
 /** Appium entry point for native and WebView sessions. */

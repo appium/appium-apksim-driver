@@ -174,7 +174,14 @@ test('matches focused package and activity, including aliases and alternatives',
     assert.equal(line, 'windows');
     return Buffer.from(JSON.stringify({focusedWindow: 1, windows: [{id: 1, title: appPackage + '/.Main'}]}));
   };
-  for (const appWaitActivity of [undefined, appPackage + '.Main', '.Other, *.Main', 'Main']) {
+  for (const appWaitActivity of [
+    undefined,
+    appPackage + '.Main',
+    '.Other, *.Main',
+    'Main',
+    appPackage + '/.Main',
+    appPackage + '/' + appPackage + '.Main',
+  ]) {
     Object.assign(driver.opts, {appWaitActivity});
     assert.equal(await driver.waitForActivity(), appPackage);
   }
@@ -223,6 +230,8 @@ test('expands relative activities against every wait package for application ID 
     assert.equal(await driver.waitForActivity(), 'com.example.app.debug');
   }
   driver.opts.appWaitPackage = 'com.example.app.debug';
+  driver.opts.appWaitActivity = 'com.example.app.debug/com.example.app.MainActivity';
+  assert.equal(await driver.waitForActivity(), 'com.example.app.debug');
   driver.opts.appWaitActivity = '.MainActivity';
   await assert.rejects(driver.waitForActivity(), {name: 'TimeoutError'});
 });
@@ -394,4 +403,37 @@ test('native Ruby activity and package helpers use the focused window', async ()
   }
   await assert.rejects(driver.execute('mobile: unknown'), {name: 'UnsupportedOperationError'});
   await assert.rejects(driver.execute('return true'), {name: 'NotImplementedError'});
+});
+
+test('session cleanup failure preserves the original startup error', async () => {
+  const driver = new ApkSimDriver();
+  const remove = driver.deleteSession.bind(driver);
+  driver.deleteSession = async (id) => {
+    await remove(id);
+    throw new Error('secondary cleanup failure');
+  };
+  await assert.rejects(
+    driver.createSession({
+      alwaysMatch: {platformName: 'Android', 'appium:apksimInstance': apksimInstance, 'appium:autoLaunch': false},
+      firstMatch: [{}],
+    }),
+    {name: 'InvalidArgumentError', message: /managed session/},
+  );
+  assert.equal(driver.sessionId, null);
+});
+
+test('activity waits accept only simple wildcards and reject invalid patterns before polling', async () => {
+  const driver = new ApkSimDriver();
+  Object.assign(driver.opts, {appPackage, appWaitDuration: 0});
+  driver.command = async () => assert.fail('unexpected poll');
+  for (const value of ['{Main,Other}', 'a'.repeat(4097)]) {
+    driver.opts.appWaitActivity = value;
+    await assert.rejects(driver.waitForActivity(), {name: 'InvalidArgumentError'});
+  }
+  driver.command = async () =>
+    Buffer.from(JSON.stringify({windows: [{focused: true, title: appPackage + '/.MainActivity'}]}));
+  driver.opts.appWaitActivity = '.M*in*ity';
+  assert.equal(await driver.waitForActivity(), appPackage);
+  driver.opts.appWaitActivity = '.MainAct*Activity';
+  await assert.rejects(driver.waitForActivity(), {name: 'TimeoutError'});
 });
