@@ -64,7 +64,7 @@
     "@types/pngjs": "^6.0.5",
     "appium": "^4.0.0",
     "pngjs": "^7.0.0",
-    "semantic-release": "^25.0.9"
+    "semantic-release": "^26.0.3"
   },
   "peerDependencies": {
     "appium": "^4.0.0"
